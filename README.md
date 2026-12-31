@@ -11,6 +11,54 @@
 > **数据性质声明**：本项目全部数据为**模拟数据**，用于毕业设计与技术演示；
 > AI 输出为辅助参考，三维模型做了工程化简化。不得对外表述为真实工厂数据。
 
+---
+
+## V2 新方向（当前主线）：单线可配置 · 真实数据 · 复杂模型
+
+> V1（2 车间 / 4 线 / 14 台 + 模拟器）保留不动；V2 用新表 `v2_*` 与新接口 `/api/v2/*`，
+> 规格 [`docs/spec_v2.md`](docs/spec_v2.md)，验收记录 [`docs/acceptance_v2.md`](docs/acceptance_v2.md)。
+
+**四点变化**
+
+1. **一条可配置柔性流水线 `LINE-01`**（WS-A 车间）：初始 6 生产工位（CONV-01 → CNC-01 → CNC-02 → ROB-01 → INSP-01 → CONV-02）+ 2 辅助设备（AIR-01 / PUMP-01）。节拍 = 瓶颈工位模型 `3600 ÷ max(额定节拍 ÷ 线速)`，任一工位非 RUNNING 则整线阻塞。初始 32.7 件/时；线速 2.0x → 65.5 件/时且合格率 97% → 95%。
+2. **场景可调**：`/line` 产线配置页可增删设备、启停工位、拖线速滑杆（0.5x–2.0x）；三维场景按配置重建并释放旧几何，物料/滚筒/机械臂与线速联动；场景 draw call **43**（≤100）。
+3. **真实数据**：SKAB（真实水泵试验台多通道 + 异常标签，45,516 行）、NASA/UC Berkeley Milling（铣削刀具磨损，167 行）、PHM 2012 Bearing（轴承加速寿命 6 个轴承，7,534 行）离线入库、按游标回放；缺失通道如实 `NULL`，不拿随机数补。
+4. **复杂模型（PyTorch）**：时序预测 PatchTST（+ LSTM、naive 基线）、异常检测 LSTM-Autoencoder（+ IsolationForest 基线）、剩余寿命 CNN-LSTM（+ XGBoost 基线）；`/analysis` 页三 tab，每个数字可追到 `/api/v2/ml/*` 与 `artifacts/v2/eval_report.json`。
+
+**V2 核心实测（测试集；口径与偏差见 `docs/spec_v2.md` D-84 ~ D-92）**
+
+| 任务 | 主模型 | 基线 | 如实说明 |
+|---|---|---|---|
+| 时序预测（SKAB，window=120 / h=24，时间切分） | PatchTST 总 MAE **0.1366**（naive 0.1454，**+6.05%**） | LSTM 0.1555 | 振动 +25.0%、电流 +21.0% 优于基线；**温度 −19.98% 不如末值基线** |
+| 异常检测（SKAB 8 路真实通道，02-08 拟合 / 03-01 校准 / 03-09 测试） | LSTM-AE PR-AUC **0.8029** / P 0.885 / R 0.526 / F1 0.659 / 窗口命中 95.2% | IsolationForest 0.6745 / 0.421 | 基准率 0.346；提前量中位 −37.0 s（滞后） |
+| 剩余寿命（PHM 2012，5 训 1 测 = Bearing3_1，分段线性 RUL 截顶 150 步） | CNN-LSTM RMSE **38.5** 步（6.4 分钟）/ MAE 20.0 / S-score 63.5 | XGBoost 32.6 / 17.5 / 63.9 | 基线 RMSE/MAE 略优、S-score 基本持平（主模型未全面领先） |
+
+**V2 页面与接口**
+
+| 路由 | 内容 |
+|---|---|
+| `/overview` | 单线三维总览 + 线速 / 瓶颈 / 节拍 / 合格率卡片（节拍与合格率标「模型推算」） |
+| `/line` | 产线配置：工位/辅助表、瓶颈高亮、线速滑杆、添加/删除/启停、约束报错、变更记录 |
+| `/production` | 真实数据集回放：数据集切换、播放/暂停/倍速、时间轴 seek、三通道遥测曲线、异常标注分布、模型推算卡片 |
+| `/alerts` | 告警与维护（沿用 V1） |
+| `/analysis` | 模型分析三 tab：时序预测 / 异常检测 / 剩余寿命 |
+| 接口 | `/api/v2/datasets` · `/api/v2/telemetry` · `/api/v2/replay` · `/api/v2/line*` · `/api/v2/ml/{models,forecast,anomaly,rul}` |
+
+**V2 运行步骤**
+
+```powershell
+# 1. 建 V2 表与种子（只建不删，不触碰 V1；reset_v2.sql 会清空 v2_* 全部数据）
+docker exec -i sftwin-db psql -U sf -d smartfactory < database/schema_v2.sql
+docker exec -i sftwin-db psql -U sf -d smartfactory < database/seed_v2.sql
+# 2. 真实数据集入库（原始文件在 data/v2/raw/，.gitignore；可用 scripts/v2/fetch_data.py 重下）
+.\.venv\Scripts\python.exe -m data_pipeline.v2.ingest all --reset
+# 3. 训练三类模型（需 pip install -r requirements-ml.txt -r requirements-v2-ml.txt；产物在 artifacts/v2/）
+.\.venv\Scripts\python.exe -m ml.v2.run_all
+# 4. 起后端 + 前端（V2 页面不需要 V1 模拟器）
+uvicorn app.main:app --port 8000
+cd frontend && npm run dev     # 打开 http://127.0.0.1:5173/overview
+```
+
 ## 页面总览
 
 | 三维总览 `/overview` | 设备监控 `/devices` |
@@ -138,8 +186,14 @@ pytest
 # 前端单测（195 用例 / 18 文件）
 cd frontend && npm run test
 
+# V2 数据/单线/模型接口测试（含在 pytest 全量里：57 用例 = V1 41 + V2 数据 5 + V2 单线 6 + V2 模型 5）
+./.venv/Scripts/python.exe -m ml.v2.run_all      # 重训三类模型并重写 artifacts/v2/eval_report.json
+
 # 页面级验收（CDP 驱动无头浏览器真点击；前提：Chrome --remote-debugging-port=9222，前端 5173，后端 8000）
-node scripts/acceptance-batch2.mjs   # 页面级 24 项
+node scripts/v2/acceptance-p3.mjs    # V2 三维单线 15 项（/overview）
+node scripts/v2/acceptance-p4.mjs    # V2 配置面板 + 真实回放 32 项（/line /production）
+node scripts/v2/acceptance-p5.mjs    # V2 模型分析 24 项（/analysis）
+node scripts/acceptance-batch2.mjs   # V1 页面级 24 项
 node scripts/acceptance-motion.mjs   # 产线运行动画 17 项
 node scripts/acceptance-ai.mjs       # AI 页 42 项（指标可追溯 / 降级态 / 无控制台异常）
 node scripts/acceptance-device.mjs   # 设备建模 v2 54 项
@@ -157,8 +211,11 @@ frontend/                React + Three.js + ECharts 前端
   src/three/             三维场景（布局 / 程序化建模 / 后处理 / 产线动画 / 镜头与拾取）
   src/pages/             五个页面
   src/charts/            ECharts 配置（混淆矩阵热力图 / 四模型对比 / 分数曲线）
-ml/                      AI 模型（78 维特征抽取 + 训练 / 评估 / 登记）
-scripts/                 一键启动 + 8 个 CDP 验收脚本 + 页面截图工具
+ml/                      AI 模型（V1：78 维特征 + 训练 / 评估 / 登记；v2/：预测 / 异常 / RUL）
+ml/v2/                   V2 复杂模型（common 数据与指标 / forecast PatchTST+LSTM / anomaly LSTM-AE / rul CNN-LSTM）
+data_pipeline/v2/        V2 真实数据入库（SKAB / Milling / PHM2012 → v2_device_telemetry）
+database/schema_v2.sql   V2 表（v2_*，只建不删）/ seed_v2.sql / reset_v2.sql（⚠️ 清空 v2_*）
+scripts/                 一键启动 + CDP 验收脚本（V1×8 + scripts/v2/acceptance-p3/p4/p5）
 tests/                   pytest 接口测试（25 用例）
 docs/                    规格与验收文档（见下）
 artifacts/               模型产物（体积大不进 git，由 ml/ 脚本重建）
@@ -172,6 +229,7 @@ artifacts/               模型产物（体积大不进 git，由 ml/ 脚本重�
 | [`docs/项目介绍.md`](docs/项目介绍.md) | 面向读者的项目介绍（功能、亮点、指标、边界） |
 | `docs/spec_phase2.md` / `spec_phase3.md` / `spec_phase4.md` | 各阶段实现规格（冻结后为施工唯一依据） |
 | `docs/acceptance_phase2/3/4.md`、`acceptance_phase4_d.md` | 各批次验收记录（命令 + 实际输出 + 实测数字） |
+| [`docs/spec_v2.md`](docs/spec_v2.md) / [`docs/acceptance_v2.md`](docs/acceptance_v2.md) | V2 实现规格（D-84 ~ D-92）/ V2 验收记录（P1 ~ P5 命令与实测） |
 | [`PROGRESS.md`](PROGRESS.md) | 交接与进度页：做过什么 / 验证到什么程度 / 下一步 |
 | `AGENTS.md` | 多 agent 协作规则（文档驱动、规格先行、提交纪律） |
 

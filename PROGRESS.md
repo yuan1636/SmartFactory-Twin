@@ -577,3 +577,14 @@ node scripts/acceptance-device.mjs   → 54/54（14 台 / 40,256 三角，单台
 - **验收**：`scripts/v2/acceptance-p5.mjs` **24/24**（接口契约、`eval_report.json` 与接口一致、三 tab 表格数字逐一对齐 API、图表 canvas、来源标注）；`pytest` **57 passed**（+5 条 `tests/test_v2_ml_api.py`）；`tsc` 0 error；前端单测 201 passed。截图 `output/p5/analysis_{forecast,anomaly,rul}.png`。
 - **踩坑**：① PyPI 直连轮子下载 ~10 KB/s，换清华镜像 8.2 MB/s；② SKAB 三天的工况基准差 4.6σ（全局 z 不行）、三路映射通道几乎无判别力（信息在 extra 的流量/压力/热电偶/电压/acc2）→ 最终 8 路 + 按天鲁棒归一化 + 流量通道输入；③ 实例归一化对异常检测是负优化（会把流量整体下降减掉）；④ RUL 不截顶被长寿命轴承主导（预测均值 892 步）；⑤ 异常图 markArea 红带盖住折线 → 改双栅格（上分数、下红条带）；⑥ 两个旧用例受新数据/事件历史影响（PHM 行数 2297→7534、CNC 新增 ID 不复用），已改成按实际状态断言。
 - **下一批**：**P6 收尾**（README 更新当前进度/如何运行、验收文档、遗留清单；确认 `npm run test`、`pytest`、`acceptance-p3/p4/p5` 全过；把 D-88~D-92 与 P5 数字写进验收记录）。
+
+---
+
+## 19. 2027-01-01 凌晨 P6：收尾（V2 全部批次完成）
+
+- **README 更新**：顶部新增「V2 新方向（当前主线）」——四点变化、三模型实测指标表（含负提升/基线略优的如实说明）、V2 五个页面与接口、V2 运行步骤；测试节与目录结构补 V2 命令与 `ml/v2`、`data_pipeline/v2`、`schema_v2.sql`、`scripts/v2/acceptance-p3/p4/p5`。
+- **新增 `docs/acceptance_v2.md`**：P1 ~ P5 逐批记录（命令 + 实测数字 + 数据坑），末尾「遗留与限制」9 条（预测温度通道负提升、异常提前量为负即滞后 37 s、RUL 基线 XGBoost 略优且只测 1 个轴承、Milling 不参与预测训练、SKAB 时间轴空档、V1 页面保留、`v2_alarms` 未接线、模型产物不进 git 需重训、原始数据需重下）。
+- **最终回归（2027-01-01 00:40 本地）**：`pytest` **57 passed**；`tsc` 0 error；`vitest` **201 passed**（19 files）；`acceptance-p3` **15/15**、`acceptance-p4` **32/32**、`acceptance-p5` **24/24**。
+- **V2 计划内批次全部交付**：P1 数据层 → P2 单线后端 → P3 三维单线 → P4 配置/数据页 → P5 三类模型 → P6 收尾。
+- **服务状态**：后端 8000 / 前端 5173 在跑（`scripts/v2/run_services.py` 起，沙箱偶发双实例时幂等守卫只留一组）；模拟器仅 V1 需要。
+- 待作者决定（未做）：① 是否把 V2 的 `/alerts` 接到 `v2_alarms`；② 是否删除/归档 V1 页面与旧场景代码；③ 是否继续提升模型指标（更长预测 horizon、异常提前量、更多轴承/跨轴承泛化）。
