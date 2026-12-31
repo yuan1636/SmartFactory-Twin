@@ -510,3 +510,15 @@ node scripts/acceptance-device.mjs   → 54/54（14 台 / 40,256 三角，单台
 - 批次：P1 数据层 → P2 单线后端 → P3 三维单线 → P4 配置/数据页 → P5 模型 → P6 收尾。
 
 **待确认点**：规格 §10（数据集源可达性——`raw.githubusercontent.com`/`data.nasa.gov` 当前不可达，需镜像或作者提供文件）。
+
+---
+
+## 14. 2026-12-31 晚 P1：真实数据入库与 V2 数据层（D-84 ~ D-86）
+
+- 施工依据：`docs/spec_v2.md` v1.0。
+- 新增文件：`database/schema_v2.sql`（v2_* 表 + `v2_device_telemetry` hypertable）/ `seed_v2.sql`（LINE-01 6 工位 + 2 辅助）/ `reset_v2.sql`、`config/v2/datasets.json`（列名/设备映射）、`data_pipeline/v2/ingest.py`（三数据集解析入库）、`scripts/v2/fetch_data.py`、`app/routers/v2.py`、`tests/test_v2_data.py`；`app/main.py` 注册 `/api/v2`。
+- **入库结果（实测）**：`skab` 45,516 行（2020-02-08 ~ 2020-03-09，异常标签 13,067，设备 `CONV-01`）；`milling` 167 行（2007-01-01，设备 `CNC-01`）；`phm2012` 2,297 行（3 轴承，设备 `AIR-01`）；合计 47,980 行。原始文件在 `data/v2/raw/`（gitignore，脚本 `scripts/v2/fetch_data.py` 可重下）。
+- **接口**：`GET /api/v2/datasets`、`GET /api/v2/telemetry`（缺省取该数据集最后 1 小时；≤5000 点、跨度 ≤24h、超限 400）、`GET/POST /api/v2/replay`（play/pause/seek/speed ∈ {1,4,16}，懒推进并自动停在末尾）。
+- **验证**：`tests/test_v2_data.py` 5 passed；curl 实测 telemetry 返回真实值且 `speed=null` 不补数；replay 2 秒推进 2 秒、4x 生效、非法倍速 400。
+- **数据坑**：D-84（SKAB 无 Frequency 列、振动原值 g 不换算）、D-85（Milling/PHM 无绝对时间戳→按配置生成相对时间轴）、D-86（mill.mat 2 次走刀坏值 1e29~1e34，剔除并标 `corrupted_run`）；SKAB 跨文件同时间戳冲突丢弃 1,290 行。
+- **下一批**：P2 单线后端（`/api/v2/line*`、瓶颈节拍、增删约束、单测）。

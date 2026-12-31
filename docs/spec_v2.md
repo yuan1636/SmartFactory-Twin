@@ -111,16 +111,20 @@
 
 | 数据集 | temperature ℃ | vibration mm/s | current A | speed rpm |
 |---|---|---|---|---|
-| SKAB | `Temperature` | `Accelerometer1RMS`（换算系数在映射表注明） | `Current` | `Frequency × 120` |
-| Milling | 无（留空并标注 N/A） | `vibration_*` 合成幅值 | 无（N/A） | `spindle_speed` |
-| PHM 2012 | `temperature` | 水平/垂直加速度合成 RMS | 无（N/A） | 无（N/A） |
+| SKAB | `Temperature`（原值，单位以数据集说明为准） | `Accelerometer1RMS`（原始单位 g，**保持原值不换算**） | `Current`（A） | 该版本无 `Frequency` 列 → **NULL** |
+| NASA Milling | 无 → NULL | `vib_spindle` 每刀 RMS（原始无量纲，保持原值） | `smcAC` 每刀 RMS（主轴交流电流通道，保持原值） | 无 → NULL |
+| PHM 2012 | 无 → NULL | 两路加速度（最后两列）合成 RMS | 无 → NULL | 无 → NULL |
 
-> 看似"缺列"的通道不造假补齐：`NULL` 在接口里如实返回，页面显示"—"。`extra` JSONB 保留原始通道值。
+> 看似"缺列"的通道不造假补齐：`NULL` 在接口里如实返回，页面显示"—"。`extra` JSONB 保留原始通道值（SKAB 的其余列、Milling 的 VB/DOC/feed/material/AE 等 RMS、PHM 的轴承名与两路 RMS）。
+> **单位口径说明（D-84）**：V1 的四指标单位规则（mm/s）保留作字段口径；真实数据集给的是加速度 g / 原始计数时，**保留原值并在映射表与界面标注来源单位**，不做没有依据的单位换算（虚假换算比标注更糟）。
 
 ### 3.3 入库与回放
 
 - 原始文件放 `data/v2/raw/`（`.gitignore`）；`scripts/v2/fetch_data.py` 下载并记录 `sha256`；无法下载时由作者提供文件放入该目录。
 - 解析入库 `v2_device_telemetry`（TimescaleDB hypertable，沿用 1 天 chunk）；每行带 `dataset`、`is_anomaly`、`extra`。
+- **时间轴（D-85）**：SKAB 自带时间戳；Milling 与 PHM 2012 原始文件无绝对时间戳，按 `config/v2/datasets.json` 的 `time_origin` / `time_step_seconds` 生成相对时间轴（Milling 每刀 10 s；PHM 每文件 10 s、3 个轴承各错开 30 天避免主键冲突），并在 `time_note` 与界面标注"相对时间轴"。
+- **坏值清理（D-86）**：`mill.mat` 有 2 次走刀（case2/run1、case12/run1）整段为坏值（1e29~1e34、2771 量级）；入库时剔除 |x|>1000 的样本，剔除过半则 RMS 记 NULL，并在 `extra.quality = "corrupted_run"` 标记（共 2 行，阈值远高于正常通道 <10）。
+- **入库结果（2026-12-31 实测）**：SKAB 46,806 行解析 → **45,516** 行入库（跨文件同时间戳冲突丢弃 1,290 行），异常标签 13,067 行；Milling **167** 行；PHM 2012 **2,297** 行。
 - **回放控制**：`POST /api/v2/replay`（`play` / `pause` / `seek`，倍速 1x/4x/16x）；回放时钟按数据集时间戳推进，前端按当前回放时刻取窗口数据；页面显著标注"数据来源：XXX（回放），时间范围 YYY"。
 - 不伪造：未映射的指标返回空，不以随机数填充。
 
@@ -260,15 +264,17 @@
 
 | 编号 | 原计划 | 变更 | 日期 / 原因 |
 |---|---|---|---|
-| （待填） | | | |
+| **D-84** | §3.2 草稿把 SKAB 映射到 `Frequency×120` 转速、把振动换算为 mm/s | 实际 SKAB 版本无 `Frequency` 列（`speed` 全 NULL）；振动列是加速度 RMS(g)，保留原值不换算；Milling/PHM 缺的通道同样 NULL | 2026-12-31，P1 接入真实数据时按实际列名修正，避免虚假换算 |
+| **D-85** | §3.2 草稿假设 Milling/PHM 自带时间轴 | 两者原始文件均无绝对时间戳：按配置生成相对时间轴（Milling 10 s/刀；PHM 10 s/文件、3 轴承各错开 30 天）；配置与接口注明 | 2026-12-31，P1 实测数据结构 |
+| **D-86** | `mill.mat` 全部走刀直接取 RMS | 2 次走刀（case2/run1、case12/run1）整段为 1e29~1e34 / 2771 坏值；剔除 |x|>1000 的样本、过半损坏记 NULL，`extra.quality=corrupted_run` | 2026-12-31，否则均值被拉到 1e32 |
 
-## 附录 B 数据来源与许可（P1 补全）
+## 附录 B 数据来源与许可（P1 已核对）
 
 | 数据集 | 官方地址 | 许可 | 引用 |
 |---|---|---|---|
-| SKAB | 待核对 | 待核对 | 待补 |
-| NASA/UC Berkeley Milling | 待核对 | 待核对 | 待补 |
-| PHM 2012 Bearing | 待核对 | 待核对 | 待补 |
+| SKAB | https://github.com/waico/SKAB | **GPL-3.0**（仓库 LICENSE） | SKAB — Skoltech Anomaly Benchmark（waico/SKAB） |
+| NASA/UC Berkeley Milling | https://data.nasa.gov/docs/legacy/mill.zip（sha256 `de9c8685…4e35d27`，15.1 MB） | NASA Open Data 页面标注 government works / other-license-specified；原始数据由 UC Berkeley BEST Lab 提供 | A. Agogino, K. Goebel (2007). Milling Data Set. NASA Prognostics Data Repository |
+| PHM 2012 Bearing | 镜像 https://github.com/wkzs111/phm-ieee-2012-data-challenge-dataset（原始 FEMTO-ST 页面已下线） | 镜像 README 称不知原始许可，要求引用；仅本地离线使用、不再分发 | Nectoux et al. (2012). PRONOSTIA: An experimental platform for bearings accelerated degradation tests. IEEE PHM 2012 |
 
 ## 附录 C 被 V2 替代的 V1 条款
 
