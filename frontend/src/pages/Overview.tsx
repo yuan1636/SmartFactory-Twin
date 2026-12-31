@@ -11,7 +11,7 @@ import { v2Get } from '../services/apiV2';
 import { formatPercent } from '../services/format';
 import { CHART_COLORS } from '../styles/chartColors';
 import type { V2LineState } from '../three/v2/lineLayout';
-import { createLineScene, type LinePreset, type LineSceneHandle } from '../three/v2/lineScene';
+import { createLineScene, type LinePreset, type LineSceneHandle } from '../three/v3/lineScene';
 
 const PRESETS: Array<{ key: LinePreset; label: string }> = [
   { key: 'overview', label: '总览' },
