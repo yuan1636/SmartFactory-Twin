@@ -156,7 +156,10 @@
 | PATCH | `/api/v2/line/speed` | `{speed_factor}`，范围校验 0.5–2.0 |
 | POST | `/api/v2/line/devices` | `{device_type, insert_index?}`，自动分配 ID |
 | DELETE | `/api/v2/line/devices/{device_id}` | 校验最小约束 |
+| PATCH | `/api/v2/line/devices/{device_id}` | `{enabled}` 启停；停用任一生产工位 → 整线阻塞（`blocked_by`），辅助设备不阻塞 |
 | GET | `/api/v2/line/events` | 变更记录分页 |
+
+> 节拍默认值、系数与约束（`default_cycle_seconds` / `anomaly_penalty` / `speed_factor` 上下限 / `max_devices` / `required_types`）统一放 `config/v2/line.json`（AGENTS 规则 8）。
 | GET | `/api/v2/telemetry` | `device_id?`, `start`, `end`（真实数据） |
 | GET | `/api/v2/stats/production` | `start`, `end`：产量/合格率/瓶颈/来源 |
 | GET | `/api/v2/alarms` | 告警列表 |

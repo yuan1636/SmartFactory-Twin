@@ -522,3 +522,16 @@ node scripts/acceptance-device.mjs   → 54/54（14 台 / 40,256 三角，单台
 - **验证**：`tests/test_v2_data.py` 5 passed；curl 实测 telemetry 返回真实值且 `speed=null` 不补数；replay 2 秒推进 2 秒、4x 生效、非法倍速 400。
 - **数据坑**：D-84（SKAB 无 Frequency 列、振动原值 g 不换算）、D-85（Milling/PHM 无绝对时间戳→按配置生成相对时间轴）、D-86（mill.mat 2 次走刀坏值 1e29~1e34，剔除并标 `corrupted_run`）；SKAB 跨文件同时间戳冲突丢弃 1,290 行。
 - **下一批**：P2 单线后端（`/api/v2/line*`、瓶颈节拍、增删约束、单测）。
+
+
+---
+
+## 15. 2026-12-31 晚 P2：单线后端（瓶颈节拍 / 增删 / 调速 / 启停）
+
+- 新增：`config/v2/line.json`（节拍默认值、异常系数、速度上下限、约束的唯一来源）、`app/services/line_model.py`（纯函数 `compute_line_metrics`）、`app/routers/v2_line.py`。
+- 接口：`GET /api/v2/line`、`PATCH /api/v2/line/speed`、`POST /api/v2/line/devices`、`DELETE /api/v2/line/devices/{id}`、`PATCH /api/v2/line/devices/{id}`（启停）、`GET /api/v2/line/events`。
+- 口径：瓶颈 = `max(nominal_cycle / speed)`；初始 110 s → **32.7 件/h**；speed 2.0 → **65.5**、合格率 0.97→0.95；删 CNC-02 → 瓶颈 CNC-01 90 s → **40.0**；删后再加 CNC（默认 100 s）→ **36.0**；同线异常取最严不叠加（VIB 0.85/0.92、TEMP 0.75/0.90、CUR 0.90/0.94）。
+- 约束：生产工位 ≥2 且必须保留 CNC/INSP/CONV 各 ≥1；辅助同类唯一；总设备 ≤12；同类型 ID 自增且删除后不复用（当前表 + 事件历史取最大号）；违反返回 409；变更写 `v2_line_events`。
+- 坑：`v2_line_devices.position` 有 `>= 0` CHECK，位置移位不能借负数中转，改用 +1000/-999 的临时偏移。
+- 测试：`tests/test_v2_line.py` 6 passed；全量 pytest **52 passed**（41 旧 + 5 P1 + 6 P2）。
+- 下一批：P3 三维单线化 + 动态增删设备/线速联动。
