@@ -535,3 +535,14 @@ node scripts/acceptance-device.mjs   → 54/54（14 台 / 40,256 三角，单台
 - 坑：`v2_line_devices.position` 有 `>= 0` CHECK，位置移位不能借负数中转，改用 +1000/-999 的临时偏移。
 - 测试：`tests/test_v2_line.py` 6 passed；全量 pytest **52 passed**（41 旧 + 5 P1 + 6 P2）。
 - 下一批：P3 三维单线化 + 动态增删设备/线速联动。
+
+
+---
+
+## 16. 2026-12-31 深夜 P3：三维单线化（`/line`）
+
+- 新增：`frontend/src/three/v2/lineLayout.ts`（纯函数布局：工位按 position 沿 WS-A 的 X 轴排开，按机身宽度留间距，挤满 12 台也不越界；6 条单测）、`frontend/src/three/v2/lineScene.ts`（独立单线场景，复用后处理/材质/设备建模 v2/环境层，关闭旧 4 线道具与贴字）、`pages/LineOverview.tsx`、路由 `/line` 与侧栏临时入口「柔性产线」；`envBuilder.buildEnv({ labels, lineProps })` 可跳过旧 4 线内容；`scripts/v2/acceptance-p3.mjs` 页面级验收。
+- 动态：结构签名（id/类型/x/辅助）变化才重建产线组并释放旧几何；调速只改动画参数。物料沿带移动、滚筒自转、机械臂摆动随 `speed_factor` 变化；阻塞冻结；火花粒子跟随新 CNC 位置；2 个旋转光斑；接入旧场景的 `cutawaySides`（室外机位自动隐藏近侧墙）。
+- **实测（acceptance-p3 15/15）**：scene draw call **43**（≤100）、三角 **16,684**、fps 130+；物料 1.0x **1.20 m/s** → 2.0x **2.40 m/s（2.00×）**；POST CNC → 场景 7 工位、DELETE → 6 工位、draw call 仍 43；`npx vitest run` **201 passed**（195 + 6），tsc 0 error。
+- 坑：① `buildEnv()` 原来会画旧 4 线工位贴字/道具 → 加 options；② `Layout.tsx` 的 `TITLES` 缺 `/line` 时顶栏显示「页面不存在」；③ 近侧墙挡视线 → 接 `cutawaySides`；④ 服务启动器 `tasklist` 中文输出按 utf-8 解码会崩 → `errors="ignore"`；⑤ 本环境后台命令仍会双执行，`scripts/v2/run_services.py` 用锁 + 端口探测做幂等。
+- 下一批：**P4** 配置面板（在 `/line` 上做增删设备、线速滑杆、瓶颈高亮、变更记录）+ 生产分析页接真实数据回放 + 导航换成 V2 五项。
