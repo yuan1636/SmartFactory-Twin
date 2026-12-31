@@ -1,0 +1,277 @@
+# SmartFactory Twin V2 实现规格 v1.0 —— 单线可配置 · 真实数据 · 复杂模型
+
+```yaml
+文档: docs/spec_v2.md
+版本: v1.0（2026-12-31，按作者新方向起草）
+上游: docs/spec_phase4.md v4.0（三维场景与展示能力基线，保留部分沿用）
+状态: 待作者确认后施工
+替代: 第 4 阶段展示路线的"多线/模拟数据"方向；旧表、旧接口与旧验收记录保留只读
+```
+
+> **作者 2026-12-31 四点新方向**：① 只要一条流水线，一条线上可有多台设备；
+> ② 保留现有场景能力，新增产线调整（增设备 / 减设备 / 调速）；
+> ③ 接下来用真实数据，不用假数据；④ 数据分析重做，部署复杂模型。
+> 作者已确认四项选型：**公开真实工业数据集**、**初始 6 工位 + 2 辅助**、
+> **旧数据归档保留 / 新表新接口**、**预测 + 异常 + RUL 三类模型**。
+
+---
+
+## 0. 变更总览（V1 → V2）
+
+| 维度 | V1（已完成，保留只读） | V2（本规格） |
+|---|---|---|
+| 产线 | 2 车间 × 4 条线 × 14 台 | **1 条线 `LINE-01`（WS-A）**：6 生产工位 + 2 辅助，可增删 |
+| 数据 | 模拟器随机生成 + 7 天回填 | **公开真实工业数据集**离线回放 |
+| 分析 | XGBoost 三分类异常检测 | **时序预测 / 异常检测 / 剩余寿命 RUL** 三类模型 + 基线 |
+| 交互 | 展示为主、后端冻结 | 展示 + **产线配置可调**（增删设备、调速） |
+| 存储 | `devices` / `device_telemetry` 等 | 新增 `v2_*` 表；旧表不动，只读保留 |
+| 接口 | `/api/v1/*` | 新增 `/api/v2/*`；旧接口保留 |
+| 三维 | 四线布局 + 全部展示能力 | 单线布局 + 动态增删 + 线速联动，**保留**后处理/建模 v2/粒子/镜头 |
+
+**停用（不删代码，不再作为默认路径）**：`data_pipeline` 随机模拟器、旧 4 线页面数据流、旧 XGBoost 作为主模型。
+**保留**：三维场景技术栈与全部视觉能力、告警/维护、设备建模 v2 部件库、`ml/common` 工具、TimescaleDB。
+
+---
+
+## 1. 目标与边界
+
+**一句话目标**：在工厂三维场景里只展示**一条可配置的真实数据驱动流水线**，用户能增删设备、调速并即时看到节拍/产量/良率变化；数据分析换成基于真实数据集训练的三类模型，每个数字可追溯。
+
+**做**：
+- 单线物理模型（瓶颈节拍）+ 增删改接口 + 单线三维 + 配置面板；
+- 3 个真实数据集入库与回放；
+- 预测 / 异常 / RUL 三模型，有评估报告与模型注册；
+- 新验收脚本与实测数字。
+
+**不做**：
+- 多产线、多车间生产；
+- Kafka、硬件实时采集（仅预留 MQTT/OPC UA 接入点）；
+- 把历史数据重新标称为"真实"——旧表继续标注为模拟数据；
+- 旧的 4 线验收脚本重写（标注作废，历史保留）。
+
+---
+
+## 2. 流水线模型
+
+### 2.1 初始配置（6 生产工位 + 2 辅助 = 8 台）
+
+| 顺序 | 设备 ID | 类型 | 角色 | 额定节拍（秒/件） |
+|---|---|---|---|---|
+| 0 | `CONV-01` | CONV | 上料输送段 | 10 |
+| 1 | `CNC-01` | CNC | 粗加工 | 90 |
+| 2 | `CNC-02` | CNC | 精加工 | 110 |
+| 3 | `ROB-01` | ROB | 工序间转运 | 25 |
+| 4 | `INSP-01` | INSP | 检测 | 45 |
+| 5 | `CONV-02` | CONV | 下料输送段 | 10 |
+| 辅助 | `AIR-01` | AIR | 空压机 | 不占节拍 |
+| 辅助 | `PUMP-01` | PUMP | 冷却泵 | 不占节拍 |
+
+> 初始 6 工位 = 推荐清单的 CNC×2 / ROB×1 / INSP×1 / CONV 拆成上下料两段（输送段本身是线体，拆两段才凑满 6 个工位；不想要 CONV-02 可在配置里删）。辅助设备不参与瓶颈与节拍。
+
+### 2.2 节拍公式（替代 V1 的 `line_pace.py` 占比模型）
+
+- `eff_cycle_i = nominal_cycle_i / speed_factor`（`speed_factor ∈ [0.5, 2.0]`，缺省 1.0）
+- **可用性**：生产工位状态为 `RUNNING` 才可用（状态来自回放数据/设备状态）；**任一生产工位不可用 → 整线阻塞**，`pace_per_hour = 0` 并返回 `blocked_by = <device_id>`。
+- **瓶颈**：`line_cycle = max_i eff_cycle_i`，`bottleneck = argmax_i`；`pace_per_hour = 3600 / line_cycle`（= 3600 × speed / max(nominal)）。
+- **异常惩罚**（沿用 V1 口径，同线取最严不叠加）：`VIB_SPIKE` 节拍 ×0.85、合格率 92%；`TEMP_DRIFT` ×0.75、90%；`CURRENT_ABNORMAL` ×0.90、94%。
+- **速度-质量权衡**：`speed ≤ 1.0` 基准合格率 97%；`speed > 1.0` 每 +1.0 扣 2 个百分点（2.0 时 95%），与异常惩罚取最严。
+- **产量累计**：按件累加并保留小数余量（沿用 `PieceAccumulator` 思路），`qualified = floor(actual × qualified_rate)`。
+
+**示例（单测必须覆盖）**：初始 `pace = 3600/110 = 32.7 件/h`（瓶颈 CNC-02）；`speed=2.0 → 65.5`；删除 CNC-02（瓶颈变 CNC-01 90 s）`→ 40.0`；末尾加一台 130 s 工位 `→ 27.7`；任一工位停 → 0 且 `blocked_by` 正确。
+
+### 2.3 增删约束
+
+- 生产工位至少 2 个，且必须包含 `CNC ≥ 1`、`INSP ≥ 1`、`CONV ≥ 1`；辅助 `AIR/PUMP` 可选；单线总设备上限 12 台。
+- 类型白名单：`CNC / ROB / INSP / CONV / AIR / PUMP`；同类型 ID 自增（`CNC-03`、`ROB-02`…），删除后不复用。
+- `POST /api/v2/line/devices` 支持 `insert_index`（0 基，缺省追加末尾）；`DELETE` 违反约束返回 `409` + 原因。
+- 每次变更写 `v2_line_events`（谁、何时、改了什么、变更前后节拍/瓶颈）。
+
+### 2.4 数据性质标注
+
+真实数据集只负责**设备传感信号、异常/磨损/RUL 标签**；由配置变化引起的产量/节拍由**物理模型推算**，接口字段 `source = "model"`，页面与文档明确标注"模型推算"，不得表述为实测总产量。
+
+---
+
+## 3. 真实数据
+
+### 3.1 数据集选型（3 个主数据集）
+
+| 数据集 | 性质 | 真实内容 | 用途 | 对应设备 |
+|---|---|---|---|---|
+| **SKAB**（Skoltech Anomaly Benchmark） | 真实水泵试验台多通道传感器 + 异常时段标签 | 多通道时序（温度、加速度、电流、流量等）+ 异常标注 | 异常检测主数据、时序预测 | `CONV-01` / 整线传感（映射 4 指标） |
+| **NASA / UC Berkeley Milling** | 真实铣削切削实验 | 切削力、振动、声发射、主轴转速 + 刀具磨损状态 | CNC 刀具磨损/异常、预测对照 | `CNC-01` / `CNC-02` |
+| **PHM 2012 Bearing（FEMTO-ST）** | 真实轴承加速寿命试验（run-to-failure） | 振动 + 温度时序 + 剩余寿命标注 | RUL 回归 | `CNC` 主轴 / `AIR-01` |
+
+备选（主数据下载不可用时替换）：NASA IMS Bearing、MetroPT-3、SECOM。
+许可与引用：以各数据集官方页面为准，P1 时补全到附录 B；原始文件不入 git，仅在本地离线使用，不再分发。
+
+### 3.2 指标映射
+
+平台标准四指标（AGENTS 规则 4）：温度 ℃、振动 mm/s、电流 A、转速 rpm。映射表写进 `config/v2/datasets.json`，代码不写死：
+
+| 数据集 | temperature ℃ | vibration mm/s | current A | speed rpm |
+|---|---|---|---|---|
+| SKAB | `Temperature` | `Accelerometer1RMS`（换算系数在映射表注明） | `Current` | `Frequency × 120` |
+| Milling | 无（留空并标注 N/A） | `vibration_*` 合成幅值 | 无（N/A） | `spindle_speed` |
+| PHM 2012 | `temperature` | 水平/垂直加速度合成 RMS | 无（N/A） | 无（N/A） |
+
+> 看似"缺列"的通道不造假补齐：`NULL` 在接口里如实返回，页面显示"—"。`extra` JSONB 保留原始通道值。
+
+### 3.3 入库与回放
+
+- 原始文件放 `data/v2/raw/`（`.gitignore`）；`scripts/v2/fetch_data.py` 下载并记录 `sha256`；无法下载时由作者提供文件放入该目录。
+- 解析入库 `v2_device_telemetry`（TimescaleDB hypertable，沿用 1 天 chunk）；每行带 `dataset`、`is_anomaly`、`extra`。
+- **回放控制**：`POST /api/v2/replay`（`play` / `pause` / `seek`，倍速 1x/4x/16x）；回放时钟按数据集时间戳推进，前端按当前回放时刻取窗口数据；页面显著标注"数据来源：XXX（回放），时间范围 YYY"。
+- 不伪造：未映射的指标返回空，不以随机数填充。
+
+---
+
+## 4. 数据模型（新表，全部 `v2_` 前缀；旧表不动）
+
+| 表 | 关键字段 | 用途 |
+|---|---|---|
+| `v2_line_config` | `line_id` PK, `name`, `speed_factor`, `updated_at` | 单线全局配置（只有一行 `LINE-01`） |
+| `v2_line_devices` | `device_id` PK, `device_type`, `position`（工位顺序，辅助为 NULL）, `is_aux`, `nominal_cycle_seconds`, `enabled`, `added_at` | 线体设备清单与顺序 |
+| `v2_line_events` | `id`, `ts`, `event_type`, `payload` JSONB | 增删/调速审计 |
+| `v2_device_telemetry` | `ts`, `device_id`, `temperature`, `vibration`, `current`, `speed`, `running_status`, `dataset`, `is_anomaly`, `extra` JSONB | 真实数据时序（hypertable） |
+| `v2_production_output` | `ts`, `piece_delta`, `qualified_delta`, `pace_per_hour`, `speed_factor`, `bottleneck_device`, `source` | 产量模型推算结果 |
+| `v2_alarms` | `id`, `device_id`, `alarm_type`, `level`, `message`, `detected_at`, `resolved_at` | 告警（V2 重新接线） |
+| `v2_model_versions` | `model_id`, `task`, `name`, `version`, `metrics` JSONB, `artifact_path`, `trained_at`, `active` | 模型注册（三类模型） |
+| `v2_ml_results` | `id`, `task`, `device_id`, `ts`, `payload` JSONB, `model_id` | 推理/评估结果落库 |
+
+- `database/schema_v2.sql` 只建表（全部 `IF NOT EXISTS`，无 `DROP`）；`database/seed_v2.sql` 写初始 8 台设备与 `LINE-01`；`database/reset_v2.sql` 清空 v2 数据。
+- 旧 `schema.sql / seed.sql / reset.sql` 不改。
+
+---
+
+## 5. 接口契约（`/api/v2`，沿用查询保护：时间必填缺省 1h、≤5000 点、分页 ≤200）
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/v2/line` | 线配置 + 工位列表 + 瓶颈 + 节拍 + 合格率 + 辅助设备 |
+| PATCH | `/api/v2/line/speed` | `{speed_factor}`，范围校验 0.5–2.0 |
+| POST | `/api/v2/line/devices` | `{device_type, insert_index?}`，自动分配 ID |
+| DELETE | `/api/v2/line/devices/{device_id}` | 校验最小约束 |
+| GET | `/api/v2/line/events` | 变更记录分页 |
+| GET | `/api/v2/telemetry` | `device_id?`, `start`, `end`（真实数据） |
+| GET | `/api/v2/stats/production` | `start`, `end`：产量/合格率/瓶颈/来源 |
+| GET | `/api/v2/alarms` | 告警列表 |
+| GET/POST | `/api/v2/replay` | 回放状态 / 控制（`action: play\|pause\|seek`, `speed`, `at`） |
+| GET | `/api/v2/ml/models` | 模型版本与评估指标 |
+| GET | `/api/v2/ml/forecast` | 预测结果（`device_id`, `horizon`） |
+| GET | `/api/v2/ml/anomaly` | 异常分数与标签对比（`device_id`, `start`, `end`） |
+| GET | `/api/v2/ml/rul` | RUL 预测（`device_id`） |
+
+`GET /api/v2/line` 响应示例：
+
+```json
+{
+  "line_id": "LINE-01",
+  "speed_factor": 1.0,
+  "stations": [{"device_id": "CONV-01", "device_type": "CONV", "position": 0, "nominal_cycle_seconds": 10, "status": "RUNNING"}],
+  "aux": [{"device_id": "AIR-01", "device_type": "AIR"}],
+  "bottleneck": {"device_id": "CNC-02", "nominal_cycle_seconds": 110, "effective_cycle_seconds": 110},
+  "pace_per_hour": 32.7,
+  "qualified_rate": 0.97,
+  "blocked_by": null,
+  "updated_at": "2026-12-31T12:00:00+00:00"
+}
+```
+
+---
+
+## 6. 三维场景 V2
+
+- **布局**：WS-A 车间内一条直线流水线（沿 x 轴，工位等距 8 m 按 `position` 排开，`CONV` 段首尾相连）；WS-B 保留为仓储/空置远景；环境层（灯光、墙板、动力站、仓储棚、办公夹层）保留。
+- **设备构建**：按 `device_type` 调用设备建模 v2 部件构建器（R2/R3），位置由 `position` 计算，不再依赖固定 `DEVICE_LAYOUT`；新增/删除设备的场景节点由 `/api/v2/line` 驱动。
+- **动态增删**：配置变更后重建产线组并释放旧几何/材质（复用 env/particles 不重建）；验收看 draw call 与无泄漏。
+- **线速联动**：滚筒自转、物料流速、机械臂节拍随 `speed_factor` 缩放；被阻塞工位停转并有醒目标识。
+- **保留**：镜头预设/入场/点击拾取、后处理、雾、粒子与旋转光斑（改为跟随当前 CNC 位置）、连接状态三态。
+- **预算**：scene draw call ≤ 100（V1 实测 86）、三角 ≤ 80k、整链 ≤ 210。
+
+---
+
+## 7. 前端页面（5 项导航）
+
+| 路由 | 页面 | 内容 |
+|---|---|---|
+| `/overview` | 工厂总览 | 纯三维单线 + 连接状态 + 当前线速/瓶颈/节拍卡片 |
+| `/line` | 产线配置 | 设备列表（顺序/类型/节拍/状态）、添加、删除、线速滑杆、瓶颈高亮、变更记录 |
+| `/production` | 生产分析 | 回放控制（播放/暂停/倍速/时间轴）、产量/合格率/节拍曲线、数据来源标注 |
+| `/alerts` | 告警与维护 | 接 `v2_alarms`，保留 V1 交互 |
+| `/analysis` | 模型分析 | 三 tab：时序预测 / 异常检测 / 剩余寿命；模型版本、评估指标、结果图 |
+
+- 沿用 `chartColors.ts`、KPI 等宽、`conn-indicator`、组件样式；旧 `AiInsight` 日报不作为 V2 主页面（保留或与 `/analysis` 整合由 P4 决定）。
+- 所有图表旁必须标注数据来源（数据集名 + 回放时间范围）与"模型推算"字样（适用时）。
+
+---
+
+## 8. 模型规格（三类，PyTorch 为新增依赖，写进 `requirements-v2-ml.txt`；作者已确认复杂模型方向）
+
+### 8.1 时序预测
+- 数据：SKAB 映射后的四通道（及 Milling 振动/主轴）；固定窗口 `window=120`、`horizon=24`（按数据集原始采样对齐后在规格附录登记）。
+- 模型：**PatchTST**（主）+ LSTM（对照）+ 持久化基线（naive last value）。
+- 指标：每通道 MAE / RMSE；相对持久化基线的提升百分比；必须时间切分，报告测试集数字。
+- 输出：`v2_ml_results`（`task='forecast'`）+ `/api/v2/ml/forecast`。
+
+### 8.2 异常检测
+- 数据：SKAB（真实标签）；按时间切分，前面正常段训练无监督模型，后面含异常段评估。
+- 模型：**LSTM-Autoencoder**（主，无监督） + **Isolation Forest**（基线）；旧 XGBoost 仅作对照，不作主模型。
+- 指标：point-wise PR-AUC / Recall / Precision / F1、窗口级命中、异常检出提前量；异常分数写入 `v2_ml_results`。
+
+### 8.3 剩余寿命 RUL
+- 数据：PHM 2012 Bearing（run-to-failure，真实轴承）；按**轴承**划分训练/测试（不得随机切分同期数据）。
+- 模型：**CNN-LSTM**（主）+ XGBoost 回归基线。
+- 指标：RMSE / MAE / PHM Score（S-score）；每测试轴承报告曲线。
+
+### 8.4 工程约束
+- 目录：`ml/v2/{common,forecast,anomaly,rul}/`；评估输出 `artifacts/v2/eval_report.json`（入库注册 `v2_model_versions`）。
+- 红线：页面每个数字能追溯到一次接口返回或评估报告；不达标/负提升如实写进文档。
+- 安装 PyTorch 前在回复里报出版本与体积（CPU 版），不静默 `pip install`。
+
+---
+
+## 9. 批次计划与验收
+
+| 批次 | 内容 | 验收 |
+|---|---|---|
+| **P1 数据层** | 下载/解析脚本、`schema_v2.sql`、SKAB/Milling/PHM2012 入库、回放入口 | 表行数、数据源分布、`/api/v2/telemetry` 返回真实数据；`reset_v2` 可重来 |
+| **P2 单线后端** | `/api/v2/line*`、节拍公式、约束校验、单测 | 单测覆盖 §2.2 示例与 §2.3 约束；`/line` 返回瓶颈/节拍正确 |
+| **P3 三维单线** | 场景单线化、按类型动态构建/销毁、线速联动、粒子位置 | CDP 验收：draw call ≤100、增删设备后场景变化、调速后物料速度变化、截图 |
+| **P4 配置与数据页** | `/line` 配置面板、`/overview` 卡片、`/production` 回放 | 浏览器脚本：UI 增删调、约束报错、回放切时间；所有数字来源标注 |
+| **P5 模型** | 三模型训练/评估、接口、`/analysis` 页 | 评估指标实测写入文档；页面数字可追溯；负提升如实记录 |
+| **P6 收尾** | README/PROGRESS/验收文档/遗留清单 | `npm run test`、`pytest`、新验收脚本全过或如实记录 |
+
+**操作顺序**：规格确认 → P1 → P2 → P3 → P4 → P5 → P6；每批单独提交、先实测后写数字。
+
+---
+
+## 10. 风险与待确认
+
+1. **数据集下载可达性**：本机实测 `github.com` 200，但 `raw.githubusercontent.com`、`data.nasa.gov` 当前不可达。P1 先试镜像/直接克隆；若拿不到原始文件，需要作者提供（放入 `data/v2/raw/`）。备选数据集见 §3.1。
+2. **真实数据与动态配置的口径**：配置改动后的产量/节拍是模型推算（§2.4），不是实测产量——界面和文档都要写清。
+3. **旧验收脚本**：单线化后 `acceptance-d1..d5 / batch2 / motion / ai` 等部分断言会失效；P6 统一标注哪些作废、哪些保留。
+4. **PyTorch 体积与训练时间**：CPU 版约数百 MB；训练在本机 CPU 上跑，需控制 epoch 与窗口大小，先出基线再调。
+5. **模型效果不保证**：预订"若 PatchTST/LSTM-AE/CNN-LSTM 不如基线就如实报告并说明原因"，不得挑成绩。
+
+---
+
+## 附录 A 偏差表（本版从 D-84 起）
+
+| 编号 | 原计划 | 变更 | 日期 / 原因 |
+|---|---|---|---|
+| （待填） | | | |
+
+## 附录 B 数据来源与许可（P1 补全）
+
+| 数据集 | 官方地址 | 许可 | 引用 |
+|---|---|---|---|
+| SKAB | 待核对 | 待核对 | 待补 |
+| NASA/UC Berkeley Milling | 待核对 | 待核对 | 待补 |
+| PHM 2012 Bearing | 待核对 | 待核对 | 待补 |
+
+## 附录 C 被 V2 替代的 V1 条款
+
+- `docs/spec_phase4.md` §4/§5 中关于"四线 14 台布局""模拟器驱动""旧 XGBoost 主模型"的判据；
+- `data_pipeline/orders.py` 的计时推进与 `line_pace.py` 的占比模型（由 §2.2 瓶颈节拍替代）；
+- 旧 `/devices` 设备监控页的 14 台设备数据流（改为 `/line` 与 `/analysis`）。
