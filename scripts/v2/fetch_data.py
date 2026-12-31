@@ -11,7 +11,7 @@
 - Milling : https://data.nasa.gov/docs/legacy/mill.zip（15.1MB，sha256 见下）
 - PHM2012 : https://github.com/wkzs111/phm-ieee-2012-data-challenge-dataset
             仓库 4.2 万个文件（2GB+），用 partial clone + sparse-checkout
-            只拉 Learning_set 里的 3 个轴承（Bearing1_2 / 2_1 / 3_1，约 190MB）
+            用 sparse-checkout 拉 Learning_set 全部 6 个轴承（Bearing1_1/1_2/2_1/2_2/3_1/3_2，RUL 训练用）
 
 注意：本机访问 GitHub HTTPS 偶发 502，git 操作已做重试；仍失败时可把远程
 地址换成 git@github.com:...（SSH 实测稳定）。
@@ -36,7 +36,14 @@ MILLING_URL = "https://data.nasa.gov/docs/legacy/mill.zip"
 MILLING_SHA256 = "de9c8685cb0e07b4f39459dc282b49192a3ad660e9577ff99b68dc9994e35d27"
 PHM_REPO_HTTPS = "https://github.com/wkzs111/phm-ieee-2012-data-challenge-dataset.git"
 PHM_REPO_SSH = "git@github.com:wkzs111/phm-ieee-2012-data-challenge-dataset.git"
-PHM_BEARINGS = ["Learning_set/Bearing1_2", "Learning_set/Bearing2_1", "Learning_set/Bearing3_1"]
+PHM_BEARINGS = [
+    "Learning_set/Bearing1_1",
+    "Learning_set/Bearing1_2",
+    "Learning_set/Bearing2_1",
+    "Learning_set/Bearing2_2",
+    "Learning_set/Bearing3_1",
+    "Learning_set/Bearing3_2",
+]
 
 
 def _run(cmd: list[str], cwd: Path | None = None, retries: int = 3) -> None:

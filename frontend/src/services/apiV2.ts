@@ -151,3 +151,80 @@ export interface V2TelemetryResponse {
   truncated: boolean;
   points: V2TelemetryPoint[];
 }
+
+// ---------- P5 模型接口（app/routers/v2_ml.py） ----------
+
+export interface V2ModelInfo {
+  model_id: string;
+  task: 'forecast' | 'anomaly' | 'rul';
+  name: string;
+  version: string;
+  metrics: Record<string, unknown>;
+  artifact_path: string | null;
+  trained_at: string | null;
+  active: boolean;
+}
+
+export interface V2ModelsResponse {
+  items: V2ModelInfo[];
+  by_task: Record<string, V2ModelInfo[]>;
+}
+
+export interface V2ForecastPoint {
+  ts: string;
+  horizon_step: number;
+  predictions: Record<string, { y_true: number; y_pred: number }>;
+}
+
+export interface V2ForecastSeries {
+  model_id: string;
+  name: string;
+  points: V2ForecastPoint[];
+}
+
+export interface V2ForecastResponse {
+  device_id: string;
+  models: V2ModelInfo[];
+  series: V2ForecastSeries[];
+  note?: string;
+}
+
+export interface V2AnomalyPoint {
+  ts: string;
+  score: number;
+  is_anomaly: boolean;
+  pred: boolean;
+}
+
+export interface V2AnomalyResponse {
+  device_id: string;
+  model_id: string | null;
+  models: V2ModelInfo[];
+  start?: string | null;
+  end?: string | null;
+  total?: number;
+  count?: number;
+  downsample_step?: number;
+  points: V2AnomalyPoint[];
+  note?: string;
+}
+
+export interface V2RulPoint {
+  ts: string;
+  true_rul: number;
+  pred_rul: number;
+}
+
+export interface V2RulCurve {
+  model_id: string;
+  name: string;
+  bearing: string | null;
+  points: V2RulPoint[];
+}
+
+export interface V2RulResponse {
+  device_id: string;
+  models: V2ModelInfo[];
+  curves: V2RulCurve[];
+  note?: string;
+}

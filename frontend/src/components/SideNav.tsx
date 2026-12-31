@@ -10,7 +10,7 @@ const ITEMS: NavItem[] = [
   { to: '/line', label: '产线配置' },
   { to: '/production', label: '生产分析' },
   { to: '/alerts', label: '告警与维护' },
-  { to: '/ai', label: '工厂日报' },
+  { to: '/analysis', label: '模型分析' },
 ];
 
 export function SideNav() {

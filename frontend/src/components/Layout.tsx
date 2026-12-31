@@ -14,7 +14,8 @@ const TITLES: Array<{ prefix: string; title: string; crumb: string }> = [
   { prefix: '/devices', title: '设备监控中心', crumb: 'V1 页面（保留）' },
   { prefix: '/production', title: '生产数据分析', crumb: 'V2 · 真实数据集回放' },
   { prefix: '/alerts', title: '设备告警与维护', crumb: '页面四 · 偏差 D-01 新增' },
-  { prefix: '/ai', title: '工厂日报', crumb: '今天该管什么 · 结论 / 待办 / 交付风险 / 损失账' },
+  { prefix: '/analysis', title: '模型分析', crumb: 'V2 · 时序预测 / 异常检测 / 剩余寿命' },
+  { prefix: '/ai', title: '工厂日报', crumb: 'V1 页面（保留）' },
 ];
 
 export function Layout() {

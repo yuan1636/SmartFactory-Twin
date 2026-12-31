@@ -43,8 +43,9 @@ def test_v2_datasets_lists_three_real_datasets(client):
     assert milling["channel_points"]["speed"] == 0
 
     phm = items["phm2012"]
-    assert phm["rows"] == 2297
-    assert phm["channel_points"]["vibration"] == 2297
+    # PHM 2012 学习集 6 个轴承全部入库（D-90：原先只稀疏检出 3 个轴承 2297 行）
+    assert phm["rows"] == 7534
+    assert phm["channel_points"]["vibration"] == 7534
     assert phm["channel_points"]["temperature"] == 0
 
 

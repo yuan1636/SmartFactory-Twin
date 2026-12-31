@@ -14,7 +14,7 @@ from fastapi import APIRouter, FastAPI
 from app.config import settings
 from app.db import db_available
 from app.errors import UTF8JSONResponse, register_exception_handlers
-from app.routers import alarms, anomalies, devices, health, hierarchy, maintenance, ml, orders, report, telemetry, v2, v2_line, ws
+from app.routers import alarms, anomalies, devices, health, hierarchy, maintenance, ml, orders, report, telemetry, v2, v2_line, v2_ml, ws
 from app.services import monitor
 
 logging.basicConfig(
@@ -68,6 +68,7 @@ app.include_router(api)
 api_v2 = APIRouter(prefix="/api/v2")
 api_v2.include_router(v2.router)
 api_v2.include_router(v2_line.router)
+api_v2.include_router(v2_ml.router)
 app.include_router(api_v2)
 
 

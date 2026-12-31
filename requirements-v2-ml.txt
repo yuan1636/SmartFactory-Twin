@@ -1,0 +1,6 @@
+# V2 第 5 阶段（复杂模型）新增依赖，按 docs/spec_v2.md §8 单独成文件。
+# 只跑 V2 后端/前端不需要装它；训练与评估三模型（预测 / 异常 / RUL）才需要。
+# 安装：pip install -r requirements-v2-ml.txt
+# 说明：torch 固定在 2.16.0（Windows cp313 轮子 126 MB，CPU 版）；
+#       sklearn / xgboost / numpy / pandas / scipy 已在 requirements-ml.txt 中。
+torch==2.16.0

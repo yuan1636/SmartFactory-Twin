@@ -129,26 +129,28 @@ def test_add_device_ids_positions_and_pace(client, line_snapshot):
     r = client.post("/api/v2/line/devices", json={"device_type": "CNC"})
     assert r.status_code == 201
     body = r.json()
-    assert body["created"]["device_id"] == "CNC-03"
+    created1 = body["created"]["device_id"]
+    assert created1.startswith("CNC-") and created1.split("-")[1].isdigit()
     assert body["created"]["position"] == 6
     assert body["created"]["nominal_cycle_seconds"] == 100.0
     assert body["line"]["pace_per_hour"] == 32.7
     assert body["line"]["bottleneck"]["device_id"] == "CNC-02"
 
-    # 删除后再加：ID 不复用（CNC-03 已删，新号应为 CNC-04），并支持插入到最前
-    assert client.delete("/api/v2/line/devices/CNC-03").status_code == 200
+    # 删除后再加：ID 不复用（最大号取当前表 + 事件历史，沿验收脚本留下的进度继续递增），并支持插入到最前
+    assert client.delete(f"/api/v2/line/devices/{created1}").status_code == 200
     r = client.post("/api/v2/line/devices", json={"device_type": "CNC", "insert_index": 0})
     assert r.status_code == 201
     body = r.json()
-    assert body["created"]["device_id"] == "CNC-04"
+    created2 = body["created"]["device_id"]
+    assert int(created2.split("-")[1]) > int(created1.split("-")[1]), f"ID 不应复用：{created1} → {created2}"
     assert body["created"]["position"] == 0
     stations = body["line"]["stations"]
-    assert [s["device_id"] for s in stations][:3] == ["CNC-04", "CONV-01", "CNC-01"]
+    assert [s["device_id"] for s in stations][:3] == [created2, "CONV-01", "CNC-01"]
     assert [s["position"] for s in stations] == list(range(7))
 
-    # 删掉原瓶颈 CNC-02 后，新加的 CNC-04（100 s）成为瓶颈 → 3600/100 = 36.0
+    # 删掉原瓶颈 CNC-02 后，新加的 CNC（100 s）成为瓶颈 → 3600/100 = 36.0
     body = client.delete("/api/v2/line/devices/CNC-02").json()
-    assert body["bottleneck"]["device_id"] == "CNC-04"
+    assert body["bottleneck"]["device_id"] == created2
     assert body["pace_per_hour"] == 36.0
 
     # 同类型辅助不能重复；非法类型 400；insert_index 越界 400
