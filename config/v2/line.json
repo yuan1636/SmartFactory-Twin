@@ -1,0 +1,32 @@
+{
+  "version": "1.0",
+  "note": "V2 单线节拍与约束的唯一配置来源（docs/spec_v2.md §2）。代码里不写死默认节拍、系数与上下限。",
+  "line_id": "LINE-01",
+  "speed_factor": { "min": 0.5, "max": 2.0, "default": 1.0 },
+  "max_devices": 12,
+  "min_stations": 2,
+  "required_types": ["CNC", "INSP", "CONV"],
+  "aux_types": ["AIR", "PUMP"],
+  "station_types": ["CONV", "CNC", "ROB", "INSP"],
+  "default_cycle_seconds": {
+    "CONV": 10,
+    "CNC": 100,
+    "ROB": 25,
+    "INSP": 45
+  },
+  "type_names": {
+    "CONV": "输送段",
+    "CNC": "数控加工中心",
+    "ROB": "机械臂",
+    "INSP": "检测台",
+    "AIR": "空压机",
+    "PUMP": "冷却泵"
+  },
+  "base_qualified_rate": 0.97,
+  "speed_quality_penalty_per_unit": 0.02,
+  "anomaly_penalty": {
+    "VIB_SPIKE": { "pace": 0.85, "qualified_rate": 0.92 },
+    "TEMP_DRIFT": { "pace": 0.75, "qualified_rate": 0.90 },
+    "CURRENT_ABNORMAL": { "pace": 0.90, "qualified_rate": 0.94 }
+  }
+}
