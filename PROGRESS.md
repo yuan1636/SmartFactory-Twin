@@ -562,3 +562,18 @@ node scripts/acceptance-device.mjs   → 54/54（14 台 / 40,256 三角，单台
 - **坑 3**：验收脚本 `[data-testid^="station-"]` 会匹配到表头 `station-table`，必须用 `tr[data-testid^="station-"]`。
 - **服务现状**：`scripts/v2/run_services.py` 起的后端/模拟器因沙箱双执行存在 2 份实例（遥测唯一键去重，不影响页面）；若服务被回收，重跑启动器即可。
 - **下一批**：**P5 模型**（PatchTST/ LSTM 预测、LSTM-AE / IsolationForest 异常、CNN-LSTM / XGBoost RUL；新增 PyTorch 依赖，安装前先报版本与体积；`/api/v2/ml/*` + `/analysis` 页 + `ml/v2/*` + `v2_model_versions` / `v2_ml_results`）；再 P6 收尾（README/PROGRESS/验收文档）。
+
+
+---
+
+## 18. 2027-01-01 凌晨 P5：三类复杂模型 + `/analysis` 页（D-88 ~ D-92）
+
+- **依赖**：新增 `requirements-v2-ml.txt`（`torch==2.16.0`，Windows cp313 CPU 轮子 126 MB，经清华镜像安装；pyproject 不动）。`app/` 只加一个只读路由，**不 import torch**。
+- **代码**：`ml/v2/{common,forecast,anomaly,rul}/`（数据窗口与切分、指标、模型注册；PatchTST/LSTM、LSTM-AE、CNN-LSTM 纯 PyTorch 实现）+ `ml/v2/run_all.py`（跑完三类写 `artifacts/v2/eval_report.json` 并 upsert `v2_model_versions` / `v2_ml_results`）；`app/routers/v2_ml.py`（`GET /api/v2/ml/models|forecast|anomaly|rul`）；`frontend/src/pages/Analysis.tsx` + `charts/v2Ml.ts`（三 tab：时序预测 / 异常检测 / 剩余寿命）；导航第 5 项由「工厂日报」换为「模型分析」（`/ai` 路由保留）。
+- **实测指标（测试集，全部可在 `artifacts/v2/eval_report.json` 与 `/api/v2/ml/models` 查到）**
+  - 预测（SKAB，window=120 / h=24，train 02-08+03-01，test 03-09，10,681 / 21,614 窗）：PatchTST 总 MAE **0.1366**（naive 0.1454，**+6.05%**）/ RMSE 0.2135；LSTM 0.1555 / 0.2451；分通道：振动 +25.0%、电流 +21.0%，**温度 −19.98%（不如末值基线，如实记录）**。
+  - 异常（SKAB 8 路真实通道，按天中位数/IQR 归一化，fit 02-08 / calib 03-01 / test 03-09）：LSTM-AE（流量通道）PR-AUC **0.8029** / P 0.885 / R 0.526 / F1 0.659 / 窗口命中 95.2% / 提前量中位 −37.0 s；IsolationForest 基线 0.6745 / 0.421；**基准率 0.346**。
+  - RUL（PHM 2012 全 6 轴承 7,534 行，5 训 1 测 = Bearing3_1；分段线性 RUL 截顶 150 步）：CNN-LSTM RMSE **38.5 步**（6.4 分钟）/ MAE 20.0 / S-score 63.5；XGBoost 32.6 / 17.5 / 63.9 —— 基线 RMSE 略优，如实记录。
+- **验收**：`scripts/v2/acceptance-p5.mjs` **24/24**（接口契约、`eval_report.json` 与接口一致、三 tab 表格数字逐一对齐 API、图表 canvas、来源标注）；`pytest` **57 passed**（+5 条 `tests/test_v2_ml_api.py`）；`tsc` 0 error；前端单测 201 passed。截图 `output/p5/analysis_{forecast,anomaly,rul}.png`。
+- **踩坑**：① PyPI 直连轮子下载 ~10 KB/s，换清华镜像 8.2 MB/s；② SKAB 三天的工况基准差 4.6σ（全局 z 不行）、三路映射通道几乎无判别力（信息在 extra 的流量/压力/热电偶/电压/acc2）→ 最终 8 路 + 按天鲁棒归一化 + 流量通道输入；③ 实例归一化对异常检测是负优化（会把流量整体下降减掉）；④ RUL 不截顶被长寿命轴承主导（预测均值 892 步）；⑤ 异常图 markArea 红带盖住折线 → 改双栅格（上分数、下红条带）；⑥ 两个旧用例受新数据/事件历史影响（PHM 行数 2297→7534、CNC 新增 ID 不复用），已改成按实际状态断言。
+- **下一批**：**P6 收尾**（README 更新当前进度/如何运行、验收文档、遗留清单；确认 `npm run test`、`pytest`、`acceptance-p3/p4/p5` 全过；把 D-88~D-92 与 P5 数字写进验收记录）。
