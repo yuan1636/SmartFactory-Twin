@@ -5,7 +5,7 @@
  * 用法：node scripts/v2/acceptance-p3.mjs [截图目录，默认 output/p3]
  *
  * 判据：
- *  1. /line 页面能挂起单线场景，场景 draw call ≤ 100；
+ *  1. /overview 页面能挂起单线场景，场景 draw call ≤ 100；
  *  2. 场景里工位数与 /api/v2/line 一致（初始 6 工位 + 2 辅助）；
  *  3. 物料在动、滚筒在转、机械臂在摆；
  *  4. PATCH 线速 2.0 后节拍与物料速度翻倍（约 2 倍），恢复 1.0 后回落；
@@ -40,7 +40,7 @@ await session.send('Emulation.setDeviceMetricsOverride', {
   deviceScaleFactor: 1,
   mobile: false,
 });
-await session.evaluate(`location.href = 'http://127.0.0.1:5173/line'`);
+await session.evaluate(`location.href = 'http://127.0.0.1:5173/overview'`);
 
 let ready = false;
 for (let i = 0; i < 30; i += 1) {
@@ -52,7 +52,7 @@ for (let i = 0; i < 30; i += 1) {
   if (ready) break;
   await sleep(1000);
 }
-check('/line 页面挂载单线场景且拿到 /api/v2/line', ready, ready ? 'window.__lineDebug 就绪' : '30s 内未就绪');
+check('/overview 页面挂载单线场景且拿到 /api/v2/line', ready, ready ? 'window.__lineDebug 就绪' : '30s 内未就绪');
 
 const readLine = async () => JSON.parse(await session.evaluate(`JSON.stringify(window.__lineDebug.line())`));
 const readProfile = async () => JSON.parse(await session.evaluate(`JSON.stringify(window.__lineDebug.profile())`));

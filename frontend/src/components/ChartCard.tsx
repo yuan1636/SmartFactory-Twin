@@ -18,6 +18,12 @@ interface ChartCardProps {
   emptyText?: string;
   footnote?: ReactNode;
   extra?: ReactNode;
+  /**
+   * true = 用 setOption(option, true) 整体替换而不是合并。
+   * 栅格/坐标轴数量会随数据变化时必须开（V2 遥测图 3 通道 ↔ 2 通道），
+   * 合并模式下旧轴残留会抛 "xAxis and yAxis must use the same grid"。
+   */
+  replace?: boolean;
 }
 
 export function ChartCard({
@@ -29,6 +35,7 @@ export function ChartCard({
   emptyText = '暂无数据',
   footnote,
   extra,
+  replace = false,
 }: ChartCardProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<ReturnType<typeof initChart> | null>(null);
@@ -50,8 +57,8 @@ export function ChartCard({
   useEffect(() => {
     const chart = chartRef.current;
     if (!chart || loading || empty) return;
-    chart.setOption(option, false);
-  }, [option, loading, empty]);
+    chart.setOption(option, replace);
+  }, [option, loading, empty, replace]);
 
   return (
     <div className="card">

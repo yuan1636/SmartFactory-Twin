@@ -3,8 +3,8 @@ import { Layout } from './components/Layout';
 import AiInsight from './pages/AiInsight';
 import Alerts from './pages/Alerts';
 import DeviceMonitor from './pages/DeviceMonitor';
+import LineConfig from './pages/LineConfig';
 import NotFound from './pages/NotFound';
-import LineOverview from './pages/LineOverview';
 import Overview from './pages/Overview';
 import Production from './pages/Production';
 
@@ -14,7 +14,7 @@ export default function App() {
       <Route element={<Layout />}>
         <Route index element={<Navigate to="/overview" replace />} />
         <Route path="/overview" element={<Overview />} />
-        <Route path="/line" element={<LineOverview />} />
+        <Route path="/line" element={<LineConfig />} />
         <Route path="/devices" element={<DeviceMonitor />} />
         <Route path="/devices/:deviceId" element={<DeviceMonitor />} />
         <Route path="/production" element={<Production />} />

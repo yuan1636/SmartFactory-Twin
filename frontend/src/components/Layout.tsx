@@ -9,10 +9,10 @@ import { ToastHost } from './Toast';
 import { TopBar } from './TopBar';
 
 const TITLES: Array<{ prefix: string; title: string; crumb: string }> = [
-  { prefix: '/overview', title: '工厂数字孪生总览', crumb: '页面一' },
-  { prefix: '/line', title: '柔性产线数字孪生', crumb: 'V2 · 单线三维' },
-  { prefix: '/devices', title: '设备监控中心', crumb: '页面二' },
-  { prefix: '/production', title: '生产数据分析', crumb: '页面三' },
+  { prefix: '/overview', title: '工厂数字孪生总览', crumb: 'V2 · 单线三维' },
+  { prefix: '/line', title: '产线配置', crumb: 'V2 · 增删设备 / 线速 / 瓶颈' },
+  { prefix: '/devices', title: '设备监控中心', crumb: 'V1 页面（保留）' },
+  { prefix: '/production', title: '生产数据分析', crumb: 'V2 · 真实数据集回放' },
   { prefix: '/alerts', title: '设备告警与维护', crumb: '页面四 · 偏差 D-01 新增' },
   { prefix: '/ai', title: '工厂日报', crumb: '今天该管什么 · 结论 / 待办 / 交付风险 / 损失账' },
 ];

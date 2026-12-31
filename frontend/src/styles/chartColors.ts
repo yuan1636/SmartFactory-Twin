@@ -23,4 +23,10 @@ export const CHART_COLORS = {
   falseNegative: '#fca5a5',
   /** 混淆矩阵：命中 */
   truePositive: '#86efac',
+  /** 正常 / 运行中（与 --st-running 对应） */
+  ok: '#22c55e',
+  /** V2 真实遥测三通道（与 tokens.css 的 --m-temp / --m-vib / --m-current 对应） */
+  seriesTemp: '#f97316',
+  seriesVibration: '#a855f7',
+  seriesCurrent: '#3b82f6',
 } as const;

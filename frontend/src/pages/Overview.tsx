@@ -1,142 +1,223 @@
 /**
- * 页面一：纯三维展示页（作者 2026-11-25 指定）。
+ * V2 工厂总览页（/overview）：纯三维单线 + 当前线速/瓶颈/节拍卡片。
  *
- * 「打开主页，眼前只有一座工厂，没有一张卡片、没有一个列表」：
- *  - 原 overview__kpis（4 张 MetricCard）与设备列表面板整体删除；
- *  - 画布铺满内容区（高度 = 视口减顶栏，抵消 .content 内边距）；
- *  - 右上角只留一行无背景的状态文字（取自 WS 快照 summary）；
- *  - 唯一允许的浮层是按需出现的设备详情卡：三维点击设备 → 详情卡 → 「查看监控页」。
- *    旧版由列表行点击触发，列表删除后由 SceneRoot 的 onSelectDevice（三维拾取）触发。
+ * 线状态来自 /api/v2/line（2 秒轮询），节拍与合格率是瓶颈模型推算（source="model"），
+ * 不是实测产量——卡片上直接标注"模型推算"。配置改动在 /line 页做。
+ * 调试钩子 window.__lineDebug 由 lineScene 在 DEV 下挂出，供验收脚本读 draw call 与运动状态。
  */
 
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { usePolling } from '../hooks/usePolling';
-import { useStore } from '../hooks/useTelemetry';
-import { apiGet } from '../services/api';
-import { formatMetric, stalenessText } from '../services/format';
-import { setCatalog } from '../services/store';
-import type { DeviceListItem, Page } from '../services/types';
-import SceneRoot, { type SceneHandle } from '../three/SceneRoot';
-import { PRESET_ORDER, type PresetKey } from '../three/cameraPresets';
-import { STATE_META } from '../utils/status';
+import { v2Get } from '../services/apiV2';
+import { formatPercent } from '../services/format';
+import { CHART_COLORS } from '../styles/chartColors';
+import type { V2LineState } from '../three/v2/lineLayout';
+import { createLineScene, type LinePreset, type LineSceneHandle } from '../three/v2/lineScene';
 
-const PRESET_LABEL: Record<PresetKey, string> = {
-  overview: '总览',
-  WALK: '车间行走',
-  AISLE: '走廊纵深',
-  'WS-A': 'WS-A',
-  'WS-B': 'WS-B',
-  'LINE-A1': 'LINE-A1',
-  DEVICE: '设备特写',
+const PRESETS: Array<{ key: LinePreset; label: string }> = [
+  { key: 'overview', label: '总览' },
+  { key: 'line', label: '产线' },
+  { key: 'close', label: '特写' },
+];
+
+const TYPE_NAME: Record<string, string> = {
+  CNC: '数控加工中心',
+  ROB: '机械臂',
+  CONV: '输送段',
+  INSP: '检测台',
+  AIR: '空压机',
+  PUMP: '冷却泵',
 };
 
 export default function Overview() {
-  const navigate = useNavigate();
-  const snapshot = useStore();
-  const sceneRef = useRef<SceneHandle>(null);
-  const [focused, setFocused] = useState<string | null>(null);
+  const hostRef = useRef<HTMLDivElement | null>(null);
+  const sceneRef = useRef<LineSceneHandle | null>(null);
+  const [line, setLine] = useState<V2LineState | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [fps, setFps] = useState<number | null>(null);
 
-  // 设备台账 10 秒一次：详情卡上的设备名靠它补全（/devices/latest 兜底时没有设备名）
-  const catalog = usePolling<Page<DeviceListItem>>(
-    () => apiGet<Page<DeviceListItem>>('/devices', { page: 1, page_size: 50 }),
-    10_000,
-  );
+  // 创建场景（只一次）
   useEffect(() => {
-    if (catalog.data) setCatalog(catalog.data.items);
-  }, [catalog.data]);
+    const host = hostRef.current;
+    if (!host) return;
+    const handle = createLineScene(host, (id) => setSelected(id));
+    sceneRef.current = handle;
+    const fpsTimer = window.setInterval(() => {
+      setFps(handle.getStats().fps);
+    }, 1000);
+    return () => {
+      window.clearInterval(fpsTimer);
+      handle.dispose();
+      sceneRef.current = null;
+    };
+  }, []);
 
-  const summary = snapshot.summary;
-  const hasData = snapshot.hasData;
-  const stale = stalenessText(snapshot.devices[0]?.ts);
-  // D3（偏差 D-55）：三维点中的设备详情卡数据源（实时快照，未连上时各值为 —）
-  const focusedDevice = focused
-    ? snapshot.devices.find((d) => d.device_id === focused) ?? null
-    : null;
+  // 轮询线状态
+  useEffect(() => {
+    let alive = true;
+    const load = async () => {
+      try {
+        const data = await v2Get<V2LineState>('/line');
+        if (!alive) return;
+        setLine(data);
+        sceneRef.current?.setLine(data);
+        setError(null);
+      } catch (e) {
+        if (alive) setError(e instanceof Error ? e.message : String(e));
+      }
+    };
+    void load();
+    const timer = window.setInterval(load, 2000);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
+  }, []);
 
-  // 右上角极简状态行（无背景框）：正常 = summary 三项；停更 = stalenessText 的「数据已停更 N 秒」
-  const statusLine = !hasData
-    ? '等待实时数据'
-    : stale ?? `运行 ${summary.running}/14 · 告警 ${summary.alarm} · 异常 ${snapshot.inAnomaly}`;
+  useEffect(() => {
+    sceneRef.current?.setSelected(selected);
+  }, [selected]);
 
-  const onPreset = (key: PresetKey) => {
-    sceneRef.current?.setPreset(key);
-  };
+  const stations = line?.stations ?? [];
+  const selectedStation = selected ? stations.find((s) => s.device_id === selected) ?? null : null;
+  const blocked = line?.blocked_by ?? null;
+
+  const statusLine = !line
+    ? error
+      ? `线状态读取失败：${error}`
+      : '等待线状态…'
+    : blocked
+      ? `整线阻塞：${blocked} 未运行 · 节拍 0`
+      : `节拍 ${line.pace_per_hour} 件/时 · 瓶颈 ${line.bottleneck?.device_id ?? '—'} ${line.bottleneck?.nominal_cycle_seconds ?? '—'} s · 线速 ×${line.speed_factor.toFixed(1)} · 合格率 ${(line.qualified_rate * 100).toFixed(0)}%`;
 
   return (
-    <div className="overview overview--stage">
-      <SceneRoot
-        ref={sceneRef}
-        selectedDeviceId={focused}
-        // D3（偏差 D-55）：三维点击 = 选中 + 弹详情卡 + 推近，跳转入口在详情卡按钮
-        onSelectDevice={(id) => {
-          setFocused(id);
-        }}
-      />
-
-      <div className="viewport__overlay-top">
-        <span className="stage-status" data-testid="stage-status">
-          {statusLine}
-        </span>
-        <div className="viewport__preset-row">
-          {PRESET_ORDER.map((key) => (
-            <button key={key} type="button" className="btn btn--ghost" onClick={() => onPreset(key)}>
-              {PRESET_LABEL[key]}
-            </button>
-          ))}
-          <button type="button" className="btn btn--ghost" onClick={() => sceneRef.current?.toggleTour()}>
-            巡游
-          </button>
-          <button
-            type="button"
-            className="btn btn--ghost"
-            onClick={() => {
-              setFocused(null);
-              onPreset('overview');
-            }}
-          >
-            重置视角
-          </button>
-        </div>
-      </div>
-
-      {focusedDevice ? (
-        <div className="device-detail device-detail--float" data-testid="device-detail">
-          <div className="device-detail__head">
-            <span
-              className="status-dot"
-              style={{ background: STATE_META[focusedDevice.state].hex }}
-              title={STATE_META[focusedDevice.state].label}
-            />
-            <span className="device-detail__title" data-testid="device-detail-title">
-              {focusedDevice.device_id}
-            </span>
-            <span className="device-detail__name">{focusedDevice.device_name}</span>
+    <div className="overview overview--stage" data-testid="line-overview">
+      <div className="viewport" style={{ height: '100%' }} ref={hostRef} data-testid="line-scene">
+        <div className="viewport__overlay-top">
+          <span className="stage-status" data-testid="line-status">
+            {statusLine}
+          </span>
+          <div className="viewport__preset-row">
+            {PRESETS.map((p) => (
+              <button
+                key={p.key}
+                type="button"
+                className="btn btn--ghost"
+                onClick={() => sceneRef.current?.setPreset(p.key)}
+              >
+                {p.label}
+              </button>
+            ))}
             <button
               type="button"
-              className="btn btn--ghost device-detail__close"
-              aria-label="关闭详情"
-              onClick={() => setFocused(null)}
+              className="btn btn--ghost"
+              onClick={() => {
+                setSelected(null);
+                sceneRef.current?.setPreset('overview');
+              }}
             >
-              ×
+              重置视角
             </button>
           </div>
-          <div className="device-detail__metrics">
-            <span>温度 {formatMetric('temperature', focusedDevice.metrics.temperature)}</span>
-            <span>振动 {formatMetric('vibration', focusedDevice.metrics.vibration)}</span>
-            <span>电流 {formatMetric('current', focusedDevice.metrics.current)}</span>
-            <span>转速 {focusedDevice.metrics.speed === 0 ? '—' : formatMetric('speed', focusedDevice.metrics.speed)}</span>
-          </div>
-          <div className="device-detail__foot">
-            <span className="muted">
-              {focusedDevice.open_alarm_count > 0 ? `未解除告警 ${focusedDevice.open_alarm_count} 条` : '当前无告警'}
-            </span>
-            <button type="button" className="btn btn--ghost" onClick={() => navigate(`/devices/${focusedDevice.device_id}`)}>
-              查看监控页
+          <span className="stage-status" data-testid="line-fps">
+            {fps === null ? '— fps' : `${fps} fps`}
+          </span>
+        </div>
+
+        {/* 工位列表：点击行等价于三维点击（selected 同步到场景描边） */}
+        <div className="line-stations" data-testid="line-stations">
+          {stations.map((s) => (
+            <button
+              key={s.device_id}
+              type="button"
+              className={`line-stations__item${selected === s.device_id ? ' is-active' : ''}${s.enabled && s.status === 'RUNNING' ? '' : ' is-blocked'}`}
+              onClick={() => setSelected(s.device_id)}
+            >
+              <span className="line-stations__id">{s.device_id}</span>
+              <span className="line-stations__name">{TYPE_NAME[s.device_type] ?? s.device_type}</span>
+              <span className="line-stations__cycle">{s.nominal_cycle_seconds}s</span>
             </button>
+          ))}
+        </div>
+
+        {/* 线速 / 瓶颈 / 节拍 / 合格率卡片：数值全部来自 /api/v2/line，标注"模型推算" */}
+        <div className="line-kpi" data-testid="line-kpi">
+          <div className="line-kpi__cell">
+            <div className="line-kpi__label">线速</div>
+            <div className="line-kpi__value num" data-testid="kpi-speed">
+              ×{(line?.speed_factor ?? 1).toFixed(1)}
+            </div>
+          </div>
+          <div className="line-kpi__cell">
+            <div className="line-kpi__label">瓶颈工位</div>
+            <div className="line-kpi__value num" data-testid="kpi-bottleneck">
+              {line?.bottleneck?.device_id ?? '—'}
+            </div>
+            <div className="line-kpi__sub">
+              {line?.bottleneck ? `有效节拍 ${line.bottleneck.effective_cycle_seconds} s` : '—'}
+            </div>
+          </div>
+          <div className="line-kpi__cell">
+            <div className="line-kpi__label">
+              节拍{' '}
+              <span className="model-tag" title="由瓶颈模型推算（source=model），不是实测产量">
+                模型推算
+              </span>
+            </div>
+            <div className="line-kpi__value num" data-testid="kpi-pace">
+              {line ? line.pace_per_hour.toFixed(1) : '—'}
+              <span className="line-kpi__unit">件/时</span>
+            </div>
+            <div className="line-kpi__sub">{blocked ? `阻塞：${blocked}` : '3600 ÷ 瓶颈有效节拍'}</div>
+          </div>
+          <div className="line-kpi__cell">
+            <div className="line-kpi__label">
+              合格率{' '}
+              <span className="model-tag" title="由速度-质量权衡与异常惩罚推算（source=model）">
+                模型推算
+              </span>
+            </div>
+            <div className="line-kpi__value num" data-testid="kpi-qualified">
+              {line ? formatPercent(line.qualified_rate, 0) : '—'}
+            </div>
+            <div className="line-kpi__sub">速度 &gt; 1.0 每 +1.0 扣 2 个百分点</div>
           </div>
         </div>
-      ) : null}
+
+        {selectedStation ? (
+          <div className="device-detail device-detail--float" data-testid="line-detail">
+            <div className="device-detail__head">
+              <span
+                className="status-dot"
+                style={{
+                  background:
+                    selectedStation.enabled && selectedStation.status === 'RUNNING'
+                      ? CHART_COLORS.ok
+                      : CHART_COLORS.danger,
+                }}
+              />
+              <span className="device-detail__title">{selectedStation.device_id}</span>
+              <span className="device-detail__name">
+                {TYPE_NAME[selectedStation.device_type] ?? selectedStation.device_type}
+              </span>
+              <button
+                type="button"
+                className="btn btn--ghost device-detail__close"
+                aria-label="关闭详情"
+                onClick={() => setSelected(null)}
+              >
+                ×
+              </button>
+            </div>
+            <div className="device-detail__metrics">
+              <span>工序位置 {selectedStation.position}</span>
+              <span>额定节拍 {selectedStation.nominal_cycle_seconds} s</span>
+              <span>当前节拍 {selectedStation.effective_cycle_seconds ?? '—'} s</span>
+              <span>状态 {selectedStation.enabled ? selectedStation.status : '已停用'}</span>
+            </div>
+          </div>
+        ) : null}
+      </div>
     </div>
   );
 }
