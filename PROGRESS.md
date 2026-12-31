@@ -546,3 +546,19 @@ node scripts/acceptance-device.mjs   → 54/54（14 台 / 40,256 三角，单台
 - **实测（acceptance-p3 15/15）**：scene draw call **43**（≤100）、三角 **16,684**、fps 130+；物料 1.0x **1.20 m/s** → 2.0x **2.40 m/s（2.00×）**；POST CNC → 场景 7 工位、DELETE → 6 工位、draw call 仍 43；`npx vitest run` **201 passed**（195 + 6），tsc 0 error。
 - 坑：① `buildEnv()` 原来会画旧 4 线工位贴字/道具 → 加 options；② `Layout.tsx` 的 `TITLES` 缺 `/line` 时顶栏显示「页面不存在」；③ 近侧墙挡视线 → 接 `cutawaySides`；④ 服务启动器 `tasklist` 中文输出按 utf-8 解码会崩 → `errors="ignore"`；⑤ 本环境后台命令仍会双执行，`scripts/v2/run_services.py` 用锁 + 端口探测做幂等。
 - 下一批：**P4** 配置面板（在 `/line` 上做增删设备、线速滑杆、瓶颈高亮、变更记录）+ 生产分析页接真实数据回放 + 导航换成 V2 五项。
+
+
+---
+
+## 17. 2026-12-31 夜 P4：配置面板 + 真实数据回放页（D-87）
+
+- `/overview` 换成单线三维总览：复用 `three/v2/lineScene.ts`，新增右下 KPI 浮层（线速 / 瓶颈工位 / 节拍 / 合格率，后两项带「模型推算」标签）与左下工位列表；`/overview` 旧的 V1 四线 `SceneRoot` 页被替换（`SceneRoot.tsx` 等旧代码保留不动）。
+- `/line` 改为产线配置页（`pages/LineConfig.tsx`）：生产工位表（顺序/类型/额定节拍/有效节拍/状态）+ 辅助设备表，瓶颈行高亮 + 「瓶颈」标签；线速滑杆 0.5–2.0x + 应用按钮；添加设备（类型 + 插入位置）；每行停用/启用、删除；约束违反（409）顶部红条 + toast 显示后端原因；右侧变更记录（/line/events 最近 20 条）。临时页 `LineOverview.tsx` 已删除。
+- `/production` 重写为真实数据集回放（`pages/Production.tsx`）：数据集切换（SKAB / 铣削刀具 / 轴承寿命）、播放/暂停、倍速 1/4/16、时间轴滑杆 + 「定位到此处」、回放时刻显示；真实遥测三通道堆叠曲线（缺通道不画）、异常标注 5 min 分桶（无标签数据集显示空态，不伪造）；「模型推算」卡片区与 `/api/v2/line` 同源并标注 `source=model`；图下注明数据集名 / 设备 / 窗口 / 抽稀比 / 单位口径。
+- 导航收敛为 V2 五项：工厂总览 / 产线配置 / 生产分析 / 告警与维护 / 工厂日报；`/devices` 移出导航、路由保留。新增 `services/apiV2.ts`（/api/v2 客户端与类型）、`chartColors.ts` 增补 `ok / seriesTemp / seriesVibration / seriesCurrent`。
+- **验收实测**：`scripts/v2/acceptance-p4.mjs` **32/32**；`scripts/v2/acceptance-p3.mjs` 改指向 `/overview` 后 **15/15**；`npx vitest run` **201 passed**；`tsc` 0 error；`components/pages` 硬编码色值 **0**。截图 `output/p4/overview_v2.png`、`line_config.png`、`production_replay.png`。
+- **坑 1**：`ChartCard` 原用 `setOption(option, false)` 合并模式，遥测图通道数 3→2 时旧坐标轴残留抛 `xAxis and yAxis must use the same grid`，React 整页白屏。加可选 `replace` 属性（`setOption(option, true)`），遥测图启用。
+- **坑 2**：SKAB 数据只在 2020-02-08 / 03-01 / 03-09 三天，时间轴中段为空档；seek 到空档时窗口 0 点，空窗提示已写明「拖动时间轴换一段」。回放默认状态已设 `skab · 2020-03-01T00:00:00Z · 暂停 · 1x`。
+- **坑 3**：验收脚本 `[data-testid^="station-"]` 会匹配到表头 `station-table`，必须用 `tr[data-testid^="station-"]`。
+- **服务现状**：`scripts/v2/run_services.py` 起的后端/模拟器因沙箱双执行存在 2 份实例（遥测唯一键去重，不影响页面）；若服务被回收，重跑启动器即可。
+- **下一批**：**P5 模型**（PatchTST/ LSTM 预测、LSTM-AE / IsolationForest 异常、CNN-LSTM / XGBoost RUL；新增 PyTorch 依赖，安装前先报版本与体积；`/api/v2/ml/*` + `/analysis` 页 + `ml/v2/*` + `v2_model_versions` / `v2_ml_results`）；再 P6 收尾（README/PROGRESS/验收文档）。
