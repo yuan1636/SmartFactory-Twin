@@ -1,0 +1,97 @@
+{
+  "version": "1.0",
+  "note": "V2 真实数据集映射表（docs/spec_v2.md §3.2）。解析脚本只读本文件，列名、设备归属、时间轴规则都写在这里，代码里不写死。",
+  "datasets": {
+    "skab": {
+      "name": "SKAB 产线异常基准",
+      "device_id": "CONV-01",
+      "raw_dir": "data/v2/raw/skab",
+      "glob": [
+        "data/other/*.csv",
+        "data/valve1/*.csv",
+        "data/valve2/*.csv",
+        "data/anomaly-free/anomaly-free.csv"
+      ],
+      "source": "https://github.com/waico/SKAB",
+      "description": "真实水泵/产线试验台多通道传感器时间序列（2020 年采集），含 anomaly 标签",
+      "sep": ";",
+      "timestamp_col": "datetime",
+      "time_note": "原始时间戳无时区，按原值当 UTC 存储",
+      "label_col": "anomaly",
+      "channels": {
+        "temperature": "Temperature",
+        "vibration": "Accelerometer1RMS",
+        "current": "Current",
+        "speed": null
+      },
+      "extra_cols": [
+        "Accelerometer2RMS",
+        "Pressure",
+        "Thermocouple",
+        "Voltage",
+        "Volume Flow RateRMS",
+        "changepoint"
+      ],
+      "unit_notes": {
+        "temperature": "原列 Temperature，保持原值（数据集未给换算说明）",
+        "vibration": "原列 Accelerometer1RMS，原始单位为 g（加速度 RMS），保留原值，不换算成 mm/s",
+        "current": "原列 Current（A）",
+        "speed": "该数据集没有转速通道，入库为 NULL"
+      }
+    },
+    "milling": {
+      "name": "NASA/UC Berkeley 铣削刀具磨损",
+      "device_id": "CNC-01",
+      "raw_dir": "data/v2/raw/milling",
+      "source": "https://data.nasa.gov/docs/legacy/mill.zip",
+      "description": "真实铣削实验（167 次走刀 / 16 个 case），含各通道时域信号与刀具后刀面磨损 VB",
+      "mat_file": "mill.mat",
+      "time_origin": "2007-01-01T00:00:00Z",
+      "time_step_seconds": 10,
+      "time_note": "原始数据无绝对时间戳，按实验顺序每刀 10 s 生成相对时间轴；原始 duration(time) 放 extra",
+      "channels": {
+        "temperature": null,
+        "vibration": "vib_spindle:rms",
+        "current": "smcAC:rms",
+        "speed": null
+      },
+      "extra_channels": [
+        "smcDC:rms",
+        "vib_table:rms",
+        "AE_spindle:rms",
+        "AE_table:rms"
+      ],
+      "extra_fields": ["case", "run", "VB", "time", "DOC", "feed", "material"],
+      "unit_notes": {
+        "temperature": "无对应通道，入库为 NULL",
+        "vibration": "vib_spindle 的 RMS（原始无量纲标注，保持原值）",
+        "current": "smcAC 的 RMS（主轴交流电流通道，保持原值）",
+        "speed": "无对应通道，入库为 NULL"
+      }
+    },
+    "phm2012": {
+      "name": "PHM 2012 轴承加速寿命",
+      "device_id": "AIR-01",
+      "raw_dir": "data/v2/raw/phm2012",
+      "source": "https://github.com/wkzs111/phm-ieee-2012-data-challenge-dataset",
+      "description": "FEMTO-ST 轴承加速寿命试验（真实 run-to-failure 振动数据），用于 RUL 预测",
+      "bearing_glob": "Learning_set/*/acc_*.csv",
+      "time_origin": "2012-01-01T00:00:00Z",
+      "time_step_seconds": 10,
+      "bearing_stagger_days": 30,
+      "time_note": "原始文件无绝对时间戳，按官方采样间隔 10 秒生成相对时间轴；不同轴承时间轴依次错开 30 天避免主键冲突，bearing 名称记在 extra",
+      "channels": {
+        "temperature": null,
+        "vibration": "acc:rms",
+        "current": null,
+        "speed": null
+      },
+      "unit_notes": {
+        "temperature": "该镜像只有振动通道（acc），入库为 NULL",
+        "vibration": "加速度信号按文件聚合为 RMS（原始单位 g），保持原值",
+        "current": "无对应通道，入库为 NULL",
+        "speed": "无对应通道，入库为 NULL"
+      }
+    }
+  }
+}

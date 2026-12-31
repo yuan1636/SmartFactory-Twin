@@ -40,3 +40,6 @@ artifacts/
 
 # TypeScript 增量构建信息
 frontend/*.tsbuildinfo
+
+# V2 原始数据集（体积大；由 scripts/v2/fetch_data.py 下载，入库走 data_pipeline/v2/ingest.py）
+data/v2/raw/
