@@ -588,3 +588,14 @@ node scripts/acceptance-device.mjs   → 54/54（14 台 / 40,256 三角，单台
 - **V2 计划内批次全部交付**：P1 数据层 → P2 单线后端 → P3 三维单线 → P4 配置/数据页 → P5 三类模型 → P6 收尾。
 - **服务状态**：后端 8000 / 前端 5173 在跑（`scripts/v2/run_services.py` 起，沙箱偶发双实例时幂等守卫只留一组）；模拟器仅 V1 需要。
 - 待作者决定（未做）：① 是否把 V2 的 `/alerts` 接到 `v2_alarms`；② 是否删除/归档 V1 页面与旧场景代码；③ 是否继续提升模型指标（更长预测 horizon、异常提前量、更多轴承/跨轴承泛化）。
+
+---
+
+## 20. 2027-01-01 凌晨 V3-B1：三维场景推翻重建——深色舞台与布光（D-93）
+
+- **方向变更**：作者 2027-01-01 要求「建模推翻重建，在真实环境中模拟」→ 澄清为不要求布局尺寸对应真实工厂，要「3D 建模真实、可以炫酷一点」，风格选「写实模型打底 + 深色舞台 + 科技光效」融合，资产路线选「纯自制 PBR（程序化几何 + CC0 贴图，不引入外部整机模型）」。规格 `docs/spec_v3_visual.md` 草案当日经「继续」确认转 **v1.0 生效**（commit `3f880a4`）；接口 / 数据 / 模型 / 页面结构不动，只替代 `spec_v2.md §6` 三维部分。
+- **V3-B1 已交付**（commit `e3d8c52`）：`/overview` 切到 `three/v3/lineScene.ts`；新增 `v3/{sceneLook,studioEnv,postfx,stage}.ts` + `sceneLook.test.ts`。深色底景 `#05080d` + `FogExp2(0.012)`、棚拍 PMREM 环境（暗室 + 4 条 HDR 顶灯 + 冷青侧板 + 暖橙小面）、6 榀门式刚架剪影（合并 1 geometry）、4 条顶灯 + 6 工位光锥 + 地面光池（InstancedMesh）、主光 5.2（唯一投影）/ 青轮廓光 1.8 / 暖光 0.5 / 3 盏聚光 110；后处理 `RenderPass → Bloom(0.42/0.55/0.85) → OutputPass(ACES,1.05) → GradePass(暗角 .42/对比 1.06/冷调) → SMAA`；状态色改走 `STATUS_COLOR`（RUNNING 青绿 / IDLE 蓝灰 / BLOCKED 橙 / ALARM 红 / OFFLINE 灰，非 RUNNING 即 BLOCKED）。`__lineDebug` 契约不变，新增 `__v3Debug{stage,post,colors}`。
+- **实测**：CDP 1440×900 无头 Chrome：sceneCalls 38 / shadowCalls 12 / totalCalls 68 / triangles 10,842；tsc 0；vitest **208 passed**（+7）；`acceptance-p3` 15/15、`p4` 32/32、`p5` 24/24。截图 `output/v3/b1_{overview,cnc,line}.png`。记录见 `docs/acceptance_v3.md`。
+- **偏差 D-93**：首轮 bars(1.9,2.7,3.6)/bloom(.75,.62)/spot 300 整屏泛蓝过曝 → 降 bars(0.75,0.95,1.2)/bloom(0.42/0.55/0.85)/spot 110(decay 2)/cone 0.11；顶灯挪到 z=±5.6/±11、y=7.9 避开产线正上方；主光/轮廓光/暖光提到 5.2/1.8/0.5 以在暗场读出设备。
+- **过渡态**：B1 设备外形仍是旧 `buildDeviceDetail`（新布光下偏暗蓝）；B2/B3 替换为写实建模。draw call 暂仍按 ≤100（实测 38）；B2/B3 超 100 后按规格 §9 同步脚本到 ≤300。
+- **下一步**：**V3-B2 写实设备（上）**——CNC-01/02、ROB-01、CONV-01/02 写实 builder（每台独立 `three/v3/devices/<type>.ts`，CNC 单台 ≥2 万三角、倒角/分缝/观察窗内腔/铭牌/警示灯/线缆），**首台 CNC 先出图给作者看**再继续；随后 B3、B4（科技叠层与动态）、B5（镜头与质量档）、B6（`acceptance-v3.mjs` + 旧资产退役 + README）。
