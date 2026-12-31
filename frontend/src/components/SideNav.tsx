@@ -7,6 +7,7 @@ interface NavItem {
 
 const ITEMS: NavItem[] = [
   { to: '/overview', label: '工厂总览' },
+  { to: '/line', label: '柔性产线' },
   { to: '/devices', label: '设备监控' },
   { to: '/production', label: '生产分析' },
   { to: '/alerts', label: '告警与维护' },

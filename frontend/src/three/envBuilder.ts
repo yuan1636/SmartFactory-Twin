@@ -22,6 +22,7 @@ import {
   type EnvGroup,
   type EnvLabelSpec,
   type EnvPart,
+  type LinePropResult,
 } from './envLayout';
 import { LINE_SCENARIOS } from './scenario';
 
@@ -128,14 +129,24 @@ function labelGeometry(spec: EnvLabelSpec): THREE.BufferGeometry {
   return geo;
 }
 
-export function buildEnv(): EnvBuild {
+export interface EnvOptions {
+  /** 是否画旧 4 线的工位编号/产线名图集（V2 单线场景传 false） */
+  labels?: boolean;
+  /** 是否画旧 4 线的产线补齐道具与「维修中」标签（V2 单线场景传 false） */
+  lineProps?: boolean;
+}
+
+export function buildEnv(options: EnvOptions = {}): EnvBuild {
   const root = new THREE.Group();
   root.name = 'env';
 
   const env = buildEnvironment();
-  const lineProps = buildLineProps(LINE_SCENARIOS);
+  const lineProps: LinePropResult =
+    options.lineProps === false
+      ? { parts: [], kinds: [], maintenanceLabels: [] }
+      : buildLineProps(LINE_SCENARIOS);
   const parts = [...env.parts, ...lineProps.parts];
-  const labels = env.labels;
+  const labels = options.labels === false ? [] : env.labels;
 
   const geometries: THREE.BufferGeometry[] = [];
   const materials: THREE.Material[] = [];
@@ -250,7 +261,7 @@ export function buildEnv(): EnvBuild {
   }
 
   // ---------- 工位编号 / 产线名（一张图集 → 1 次 draw call） ----------
-  {
+  if (labels.length > 0) {
     const atlas = makeLabelAtlas();
     textures.push(atlas);
     const labelMat = mat(new THREE.MeshBasicMaterial({ map: atlas, transparent: true, toneMapped: false, depthWrite: false }));

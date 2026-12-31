@@ -10,6 +10,7 @@ import { TopBar } from './TopBar';
 
 const TITLES: Array<{ prefix: string; title: string; crumb: string }> = [
   { prefix: '/overview', title: '工厂数字孪生总览', crumb: '页面一' },
+  { prefix: '/line', title: '柔性产线数字孪生', crumb: 'V2 · 单线三维' },
   { prefix: '/devices', title: '设备监控中心', crumb: '页面二' },
   { prefix: '/production', title: '生产数据分析', crumb: '页面三' },
   { prefix: '/alerts', title: '设备告警与维护', crumb: '页面四 · 偏差 D-01 新增' },
