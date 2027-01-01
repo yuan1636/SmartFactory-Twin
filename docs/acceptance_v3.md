@@ -34,9 +34,34 @@
 
 ---
 
+## V3-B2 写实设备（上）—— 进行中，首台 CNC 已交付（2027-01-01，commit `4cb32c8`）
+
+**范围**：B2 第一台设备——立式加工中心 CNC（CNC-01 / CNC-02 两台共用同一 builder），出图待作者过目；ROB / CONV 待作者点头后继续。
+
+**代码**（`frontend/src/three/v3/`）
+- `deviceMaterials.ts`：15 种共享 PBR 材质——paintLight / paintDark / accent / steel / steelDark / castIron / rubber / safetyYellow / glass（MeshPhysical，透明 0.2 + clearcoat）/ screen / btnGreen·Red·Amber·White / towerRed·Amber；贴图全部 Canvas 程序化：漆面橘皮法线 + 拉丝法线 + 两种粗糙度图 + HMI 屏幕贴图（512×384），**零下载、零新增依赖**。
+- `devices/types.ts`：`DeviceModel { group, pickTargets, lamp, dispose }`。
+- `devices/parts.ts`：`PartBag` 按材质分桶合并几何（box / cyl / tube / plane / bolt），`put()` 统一 `toNonIndexed()`（`RoundedBoxGeometry` 是非索引几何，与 Cylinder/Tube 直接合并会失败）。
+- `devices/cnc.ts`：程序化立式加工中心（底座 + 6 地脚 + 蓝色饰条；后机身 + 左右电柜 + 上下横梁围出加工腔；腔衬 + 腔顶灯带；立柱 + 双导轨 + 丝杠 + 主轴头 + 法兰/主轴鼻/刀柄/夹头/立铣刀；拖板 + 工作台 + T 型槽 + 平口钳 + 环坯工件；双开移门（框 / 玻璃观察窗 / 蓝色饰条 / 拉手 / 铰链 / 螺栓）+ 上轨；右柜 HMI（屏幕 / 12 键 / 手轮 / 急停）；左柜百叶 7 片 + 安全黄警示牌；顶盖 + 散热风扇 + 三色信号灯柱（下节绿灯 = 状态灯，由 `applyState` 改色）；设备 ID 铭牌 Canvas 贴图；4 条线缆 / 冷却软管）。
+- `devices/index.ts`：`buildDeviceModel(type, id, mats)` —— CNC 返回写实模型，其余类型返回 `null`（lineScene 回退旧 builder，待 B2 余下 / B3 替换）。
+- `lineScene.ts`：接入 `deviceMats` 与 `models`（随产线重建 / 场景销毁释放）；`__lineDebug.line().devices[]` 增 `tris`。
+- `sceneLook.ts`：主光 5.2 → 4.6、聚光 110 → 95（白漆首轮过曝）；`deviceMaterials.ts` 白漆 0xb9c2cb → 0xa8b2bc。
+
+**实测**（CDP 1440×900，无头 Chrome）
+- 单台 CNC 三角数：**43,436**（规格下限 20,000）；全场景 `triangles 94,738`（预算 30~60 万）。
+- 场景统计：`sceneCalls 72 / shadowCalls 40 / totalCalls 130`（B1 为 38 / 12 / 68；单台 CNC 12 个材质 mesh；仍满足 sceneCalls ≤100、整链 ≤300）。
+- 回归：`acceptance-p3` **15/15**、`p4` **32/32**、`p5` **24/24**；`tsc` 0 error；`vitest` **208 passed**。
+- 截图：`output/v3/b2_cnc.png`（CNC 近景）、`output/v3/b2_overview.png`（总览）、`output/v3/b2_line.png`（产线低机位）。
+
+**偏差 D-94**：CNC 三角数高于下限（43,436）；`PartBag` 需统一非索引几何；白漆 / 主光 / 聚光首轮过曝已调。已登记 `spec_v3_visual.md` 附录 A。
+
+**待作者过目**：首台 CNC 的写实度与观感（规格 §11 第 6 条闸门）——通过后继续 B2 余下（ROB-01、CONV-01/02），再进 B3（INSP / AIR / PUMP + 厂房）。
+
+---
+
 ## 后续批次
 
-- **V3-B2 写实设备（上）**（CNC-01/02、ROB-01、CONV-01/02）——待施工；首台 CNC 出图后先给作者看。
+- **V3-B2 写实设备（上）**（CNC-01/02 已交付；ROB-01、CONV-01/02 待作者看图后继续）。
 - **V3-B3 写实设备（下）+ 厂房**（INSP-01、AIR-01、PUMP-01、地坪 / 远景）——待施工。
 - **V3-B4 科技叠层与动态**——待施工。
 - **V3-B5 镜头与质量档**——待施工。

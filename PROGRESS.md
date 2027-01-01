@@ -599,3 +599,13 @@ node scripts/acceptance-device.mjs   → 54/54（14 台 / 40,256 三角，单台
 - **偏差 D-93**：首轮 bars(1.9,2.7,3.6)/bloom(.75,.62)/spot 300 整屏泛蓝过曝 → 降 bars(0.75,0.95,1.2)/bloom(0.42/0.55/0.85)/spot 110(decay 2)/cone 0.11；顶灯挪到 z=±5.6/±11、y=7.9 避开产线正上方；主光/轮廓光/暖光提到 5.2/1.8/0.5 以在暗场读出设备。
 - **过渡态**：B1 设备外形仍是旧 `buildDeviceDetail`（新布光下偏暗蓝）；B2/B3 替换为写实建模。draw call 暂仍按 ≤100（实测 38）；B2/B3 超 100 后按规格 §9 同步脚本到 ≤300。
 - **下一步**：**V3-B2 写实设备（上）**——CNC-01/02、ROB-01、CONV-01/02 写实 builder（每台独立 `three/v3/devices/<type>.ts`，CNC 单台 ≥2 万三角、倒角/分缝/观察窗内腔/铭牌/警示灯/线缆），**首台 CNC 先出图给作者看**再继续；随后 B3、B4（科技叠层与动态）、B5（镜头与质量档）、B6（`acceptance-v3.mjs` + 旧资产退役 + README）。
+
+
+---
+
+## 21. 2027-01-01 白天 V3-B2（进行中）：首台写实 CNC 交付（D-94）
+
+- **代码**（commit `4cb32c8`）：`three/v3/deviceMaterials.ts`（15 种共享 PBR 材质 + Canvas 程序化法线/粗糙度/HMI 屏幕贴图，零下载零依赖）+ `three/v3/devices/{types,parts,cnc,index}.ts` + `lineScene.ts` 接入（CNC 走写实 builder，其余类型回退旧 builder；`__lineDebug.line().devices[].tris`）。`cnc.ts` 为程序化立式加工中心：底座/地脚、机身电柜横梁、加工腔内衬、立柱导轨丝杠主轴头（法兰/主轴鼻/刀柄/夹头/立铣刀）、工作台/T 型槽/平口钳/环坯、双开移门+玻璃+拉手+铰链、右柜 HMI（屏幕/12 键/手轮/急停）、左柜百叶+警示牌、顶盖+散热风扇+三色信号灯柱（绿灯=状态灯）、铭牌、线缆/冷却软管。
+- **实测**：CNC 单台 **43,436 三角**（下限 20,000）；全场景 `sceneCalls 72 / shadowCalls 40 / totalCalls 130 / triangles 94,738`（B1 38/12/68/10,842）；`p3` 15/15、`p4` 32/32、`p5` 24/24；`tsc` 0；`vitest` 208 passed。截图 `output/v3/b2_{cnc,overview,line}.png`。
+- **偏差 D-94**：`PartBag.put` 统一转非索引几何（`RoundedBoxGeometry` 走 `toNonIndexed`，与 Cylinder/Tube 合并会报 index 不一致）；白漆 0xb9c2cb→0xa8b2bc、主光 5.2→4.6、聚光 110→95（首轮白漆过曝）。
+- **闸门**：规格 §11 第 6 条——首台 CNC 先给作者看图；通过后继续 **B2 余下（ROB-01、CONV-01/02）**，再 **B3（INSP / AIR / PUMP + 深色地坪 / 远景）**。B2/B3 会把写实 builder 铺满全部 8 台，届时 draw call 会继续涨，按规格 §9 同步脚本预算到 ≤300（整链）。

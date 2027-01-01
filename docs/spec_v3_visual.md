@@ -207,6 +207,7 @@
 | 编号 | 草稿 / 规格 | 实际实现与原因 | 日期 / 批次 |
 |---|---|---|---|
 | **D-93** | §2.1 / §6 暗底舞台首轮参数（无先验） | 首轮取 `bars setRGB(1.9,2.7,3.6)`、`bloom 0.75/0.65/0.62`、`spot 300 candela (decay 1.6)`、`cone opacity 0.5`、`exposure 1.15` → 实测截图整屏泛蓝过曝（Bloom 把 4 条 40 m 长 HDR 顶灯铺满画面），设备被光晕淹没。改：`bars (0.75,0.95,1.2)`、`bloom 0.42/0.55/0.85`、`spot 110 (decay 2)`、`cone opacity 0.11`、`pool 0.28`、`exposure 1.05`，顶灯挪至 z=±5.6/±11、y=7.9、长 36 m 避开产线正上方；主光/轮廓光/暖光提到 5.2/1.8/0.5 以在深色环境下读出设备形体 | 2027-01-01，V3-B1 |
+| **D-94** | §3.1 CNC 三角下限 20,000；§9 draw call ≤300 | 实写结果：CNC 单台 **43,436 三角**（圆角盒 seg 5~6 较吃三角，全场景 94,738，在 30~60 万预算内）；单台 CNC 用 12 个材质 mesh → 全场景 sceneCalls 38 → **72**、totalCalls 68 → **130**（仍 ≤100 / ≤300）。实现坑：`RoundedBoxGeometry` 继承 BoxGeometry 时走 `toNonIndexed`，与 Cylinder / Tube / Plane 混在一起 `mergeGeometries` 报"index attribute exists among all geometries, or in none" → `PartBag.put` 统一转非索引几何。白漆首轮 0xb9c2cb + 主光 5.2 + 聚光 110 在近景过曝 → 改 0xa8b2bc / 4.6 / 95。B2 设备外形切换期间其余类型暂回退旧 builder | 2027-01-01，V3-B2 |
 | — | 待施工后登记 | — | — |
 
 ## 附录 B 资产来源与许可（施工时逐项登记）
