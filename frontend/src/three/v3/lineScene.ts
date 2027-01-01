@@ -14,6 +14,9 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { ARM_PIVOT_Y, DETAIL_LAMP_Y, buildDeviceDetail, type DevicePartKey } from '../deviceDetail';
 import { DEVICE_SIZES } from '../layout';
 import { createMaterials, disposeMaterials, type SceneMaterials } from '../materials';
+import { createDeviceMaterials } from './deviceMaterials';
+import { buildDeviceModel } from './devices';
+import type { DeviceModel } from './devices/types';
 import { createPostFx, type PostFxV3 } from './postfx';
 import { LOOK, STATUS_COLOR, stationStatusKey } from './sceneLook';
 import { createStage, type StageStation } from './stage';
@@ -109,6 +112,8 @@ interface StationView {
   x: number;
   z: number;
   running: boolean;
+  /** 单台设备三角数（写实 builder 的实测值，调试与验收读） */
+  tris: number;
 }
 
 interface Spark {
@@ -129,6 +134,7 @@ interface BuiltLine {
   mats: THREE.Material[];
   stations: StationView[];
   pickTargets: THREE.Mesh[];
+  models: DeviceModel[];
   belt: { x1: number; x2: number } | null;
   items: THREE.InstancedMesh | null;
   itemXs: number[];
@@ -167,6 +173,7 @@ export function createLineScene(
 
   // 材质池先建，舞台地面复用同一份（地面贴图与粗糙度贴图沿用 materials.floor）
   const materials: SceneMaterials = createMaterials();
+  const deviceMats = createDeviceMaterials();
   const stage = createStage(scene, materials.floor);
   const envMap = applyStudioEnvironment(renderer, scene, LOOK.envIntensity);
 
@@ -207,6 +214,7 @@ export function createLineScene(
   const disposeBuilt = (b: BuiltLine | null) => {
     if (!b) return;
     b.root.removeFromParent();
+    for (const m of b.models) m.dispose();
     for (const g of b.geos) g.dispose();
     for (const m of b.mats) m.dispose();
     b.root.clear();
@@ -218,16 +226,75 @@ export function createLineScene(
     geos: THREE.BufferGeometry[],
     mats: THREE.Material[],
     pickTargets: THREE.Mesh[],
+    models: DeviceModel[],
   ): Omit<StationView, 'phase' | 'x' | 'z' | 'running'> => {
-    // B1：设备外形暂用旧程序化 builder（过渡态，B2/B3 替换为写实建模）
     const key = PART_KEY[deviceType] ?? 'CNC';
-    const detail = buildDeviceDetail(key);
     const group = new THREE.Group();
     group.name = `device:${deviceId}`;
     group.userData.deviceId = deviceId;
 
+    let shell: THREE.Mesh;
+    let lamp: THREE.Mesh;
+    let lampMat: THREE.MeshBasicMaterial;
+    let arm: THREE.Group | null = null;
+    let rollers: RollerRig | null = null;
+    let tris = 0;
+
+    // 状态环与选中描边：两种 builder 共用
+    const ringGeo = new THREE.RingGeometry(0.95, 1.2, 32);
+    ringGeo.rotateX(-Math.PI / 2);
+    geos.push(ringGeo);
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: STATUS_COLOR.RUNNING,
+      transparent: true,
+      opacity: 0.22,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    mats.push(ringMat);
+    const ring = new THREE.Mesh(ringGeo, ringMat);
+    ring.position.set(0, 0.03, 0);
+    group.add(ring);
+
+    const size = DEVICE_SIZES[SIZE_KEY[deviceType] ?? 'CNC'];
+    const outlineGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(size.x, size.y, size.z));
+    geos.push(outlineGeo);
+    const outline = new THREE.LineSegments(outlineGeo, materials.outline);
+    outline.position.set(0, size.y / 2, 0);
+    outline.visible = false;
+    group.add(outline);
+
+    // V3 写实 builder（B2 起：CNC）；返回 null 的类型回退旧程序化 builder（B2/B3 替换）
+    const realistic = buildDeviceModel(key, deviceId, deviceMats);
+    if (realistic) {
+      models.push(realistic);
+      group.add(realistic.group);
+      for (const m of realistic.pickTargets) {
+        m.userData.deviceId = deviceId;
+        pickTargets.push(m);
+      }
+      shell = (realistic.pickTargets[0] as THREE.Mesh) ?? (realistic.group as unknown as THREE.Mesh);
+      if (realistic.lamp) {
+        lamp = realistic.lamp.mesh;
+        lampMat = realistic.lamp.material;
+      } else {
+        const lampGeo = new THREE.SphereGeometry(0.15, 12, 10);
+        geos.push(lampGeo);
+        lampMat = new THREE.MeshBasicMaterial({ color: STATUS_COLOR.RUNNING, transparent: true, opacity: 1, toneMapped: false });
+        mats.push(lampMat);
+        lamp = new THREE.Mesh(lampGeo, lampMat);
+        lamp.position.set(0, DETAIL_LAMP_Y[key], 0);
+        group.add(lamp);
+      }
+      tris = Number(realistic.group.userData.triangles ?? 0);
+      return { device_id: deviceId, device_type: deviceType, group, shell, lamp, ring, outline, lampMat, ringMat, arm, rollers, tris };
+    }
+
+    // ---- 旧程序化 builder（B2/B3 替换前的过渡路径） ----
+    const detail = buildDeviceDetail(key);
     geos.push(detail.staticGeometry);
-    const shell = new THREE.Mesh(detail.staticGeometry, materials.deviceShell);
+    shell = new THREE.Mesh(detail.staticGeometry, materials.deviceShell);
     shell.name = `device-shell:${deviceId}`;
     shell.castShadow = true;
     shell.receiveShadow = true;
@@ -235,7 +302,6 @@ export function createLineScene(
     group.add(shell);
     pickTargets.push(shell);
 
-    let arm: THREE.Group | null = null;
     if (detail.armGeometry) {
       geos.push(detail.armGeometry);
       const pivot = new THREE.Group();
@@ -251,7 +317,6 @@ export function createLineScene(
       pickTargets.push(armMesh);
     }
 
-    let rollers: RollerRig | null = null;
     if (key === 'CONVEYOR') {
       const rollerGeo = new THREE.CylinderGeometry(0.18, 0.18, 1.2, 14);
       rollerGeo.rotateX(Math.PI / 2);
@@ -284,45 +349,24 @@ export function createLineScene(
       rollers = { rollers: rollerMesh, marks: markMesh, xs, y: 0.82, radius: 0.13 };
     }
 
-    // 状态灯与光环：逐台独立基础材质（单线 ≤12 台，draw call 可接受）
     const lampGeo = new THREE.SphereGeometry(0.15, 12, 10);
     geos.push(lampGeo);
-    const lampMat = new THREE.MeshBasicMaterial({
-      color: STATUS_COLOR.RUNNING,
-      transparent: true,
-      opacity: 1,
-      toneMapped: false,
-    });
+    lampMat = new THREE.MeshBasicMaterial({ color: STATUS_COLOR.RUNNING, transparent: true, opacity: 1, toneMapped: false });
     mats.push(lampMat);
-    const lamp = new THREE.Mesh(lampGeo, lampMat);
+    lamp = new THREE.Mesh(lampGeo, lampMat);
     lamp.position.set(0, DETAIL_LAMP_Y[key], 0);
     group.add(lamp);
 
-    const ringGeo = new THREE.RingGeometry(0.95, 1.2, 32);
-    ringGeo.rotateX(-Math.PI / 2);
-    geos.push(ringGeo);
-    const ringMat = new THREE.MeshBasicMaterial({
-      color: STATUS_COLOR.RUNNING,
-      transparent: true,
-      opacity: 0.22,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-      toneMapped: false,
-    });
-    mats.push(ringMat);
-    const ring = new THREE.Mesh(ringGeo, ringMat);
-    ring.position.set(0, 0.03, 0);
-    group.add(ring);
+    tris = detail.staticGeometry.index
+      ? detail.staticGeometry.index.count / 3
+      : detail.staticGeometry.attributes.position.count / 3;
+    if (detail.armGeometry) {
+      tris += detail.armGeometry.index
+        ? detail.armGeometry.index.count / 3
+        : detail.armGeometry.attributes.position.count / 3;
+    }
 
-    const size = DEVICE_SIZES[SIZE_KEY[deviceType] ?? 'CNC'];
-    const outlineGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(size.x, size.y, size.z));
-    geos.push(outlineGeo);
-    const outline = new THREE.LineSegments(outlineGeo, materials.outline);
-    outline.position.set(0, size.y / 2, 0);
-    outline.visible = false;
-    group.add(outline);
-
-    return { device_id: deviceId, device_type: deviceType, group, shell, lamp, ring, outline, lampMat, ringMat, arm, rollers };
+    return { device_id: deviceId, device_type: deviceType, group, shell, lamp, ring, outline, lampMat, ringMat, arm, rollers, tris: Math.round(tris) };
   };
 
   const rebuildLine = (line: V2LineState) => {
@@ -331,10 +375,11 @@ export function createLineScene(
     const mats: THREE.Material[] = [];
     const stations: StationView[] = [];
     const pickTargets: THREE.Mesh[] = [];
+    const models: DeviceModel[] = [];
 
     const placements: StationPlacement[] = layoutStations(line.stations);
     const stationViews: StationView[] = placements.map((p, idx) => {
-      const view = buildDevice(p.device_id, p.device_type, geos, mats, pickTargets);
+      const view = buildDevice(p.device_id, p.device_type, geos, mats, pickTargets, models);
       view.group.position.set(p.x, 0, p.z);
       const st = line.stations.find((s) => s.device_id === p.device_id);
       return {
@@ -348,7 +393,7 @@ export function createLineScene(
 
     for (const a of line.aux) {
       const pos = AUX_POS[a.device_type] ?? { x: 0, z: 22 };
-      const view = buildDevice(a.device_id, a.device_type, geos, mats, pickTargets);
+      const view = buildDevice(a.device_id, a.device_type, geos, mats, pickTargets, models);
       view.group.position.set(pos.x, 0, pos.z);
       stations.push({
         ...view,
@@ -449,6 +494,7 @@ export function createLineScene(
       mats,
       stations,
       pickTargets,
+      models,
       belt: span,
       items,
       itemXs,
@@ -727,6 +773,7 @@ export function createLineScene(
       lineRoot.removeFromParent();
       stage.dispose();
       disposeMaterials(materials);
+      deviceMats.dispose();
       postfx.dispose();
       envMap.dispose();
       controls.dispose();
@@ -761,6 +808,7 @@ export function createLineScene(
           x: Math.round(s.x * 100) / 100,
           z: Math.round(s.z * 100) / 100,
           running: s.running,
+          tris: s.tris,
         })),
       }),
       anchors: () => {

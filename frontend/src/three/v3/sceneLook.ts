@@ -23,7 +23,7 @@ export const LOOK = {
   /** 冷白主光（唯一投影光）：自左前上方 45° 打下 */
   key: {
     color: '#dbe8ff',
-    intensity: 5.2,
+    intensity: 4.6,
     position: [-34, 30, 22] as [number, number, number],
     target: [-18, 0, 0] as [number, number, number],
     shadow: {
@@ -59,7 +59,7 @@ export const LOOK = {
   spots: {
     count: 3,
     color: '#c8e2ff',
-    intensity: 110,
+    intensity: 95,
     positionY: 7.2,
     positionZ: 1.2,
     angle: 0.46,
